@@ -1,12 +1,12 @@
 // Service Worker для поддержки PWA и офлайн-режима мобильного приложения
-const CACHE_NAME = 'rii-schedule-pwa-v14';
+const CACHE_NAME = 'rii-schedule-pwa-v15';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/style.css?v=13',
-  '/app.js?v=14',
+  '/app.js?v=15',
   '/sliding-selector.js?v=13',
-  '/material.css?v=13',
+  '/material.css?v=15',
   '/fonts/RobotoFlex.ttf',
   '/fonts/MaterialSymbolsRounded.ttf',
   '/manifest.json',

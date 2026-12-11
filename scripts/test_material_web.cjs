@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
   const day={1:{isDouble:true,subj1:'Математический анализ',subj2:'Физика',aud1:'211<img data-security-probe src=x>',aud2:'312',teacher1:'Иванов И. И.',teacher2:'Петров П. П.'},2:{subj1:'Информационные технологии',aud1:'401'}};
   const week=Object.fromEntries([1,2,3,4,5,6].map(d=>[d,day]));
   await page.route('**/api/**',r=>{
-   const url=r.request().url(); const data=url.includes('/api/groups')?[{id:1,name:'ИВТ-61',course:1},{id:2,name:'Э-21<img data-security-probe src=x>',course:2}]:url.includes('/api/schedule')?{weekNumber:1,scheduleData:{1:week,2:week},paraTimes:{}}:{};
+   const url=r.request().url(); const data=url.includes('/api/groups')?[{id:1,name:'ИВТ-61',course:1},{id:2,name:'Э-21<img data-security-probe src=x>',course:2}]:url.includes('/api/schedule')?{exams:[{date:'22.12.26',time:'9:00',subj:'Русский язык<img data-security-probe src=x>',type:'экзамен',aud:'412'},{date:'21.12.26',time:'15:00',subj:'Русский язык',type:'консультация',aud:'412'}],weekNumber:1,scheduleData:{1:week,2:week},paraTimes:{}}:{};
    return r.fulfill({json:data});
   });
   await page.goto(process.env.BASE_URL || 'http://127.0.0.1:8765/');
@@ -23,6 +23,11 @@ const assert=require('node:assert/strict');
    assert.ok((await page.locator('.app-footer').boundingBox()).height < 84, 'Фильтр подгруппы не должен перекрывать расписание');
   }
 
+  await page.locator('#examSection summary').click();
+  assert.equal(await page.locator('.exam-card').count(),2);
+  assert.ok((await page.locator('.exam-card').first().innerText()).includes('21.12.26'));
+  assert.equal(await page.locator('[data-security-probe]').count(),0);
+  await page.locator('#examSection summary').click();
   await page.locator('[data-sg="1"]').click();
   assert.equal(await page.locator('#scheduleCards').getByText('Физика',{exact:true}).count(),0);
   await page.locator('[data-sg="0"]').click();

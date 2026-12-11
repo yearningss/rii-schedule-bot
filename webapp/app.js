@@ -266,6 +266,8 @@ async function initApp() {
 async function loadSchedule() {
   if (!state.currentGroupId) return;
 
+  document.getElementById('examSection').classList.add('hidden');
+  document.getElementById('examSection').open = false;
   el.loadingState.classList.remove('hidden');
   el.emptyState.classList.add('hidden');
   el.scheduleCards.innerHTML = '';
@@ -275,6 +277,7 @@ async function loadSchedule() {
     const res = await fetch(`/api/schedule?group_id=${state.currentGroupId}`);
     if (!res.ok) throw new Error('Ошибка загрузки расписания');
     state.scheduleData = await res.json();
+    renderExams();
 
     const siteWeek = parseInt(state.scheduleData.weekNumber || 1);
     const rDate = getRubtsovskDate();
@@ -860,3 +863,30 @@ window.addEventListener('appinstalled', () => {
 setupSlidingIndicators();
 updateSubgroupButtonsUI();
 initApp();
+
+// Сессия не зависит от выбранной недели и подгруппы.
+function renderExams() {
+  const section = document.getElementById('examSection');
+  const list = document.getElementById('examList');
+  list.replaceChildren();
+  const exams = Array.isArray(state.scheduleData?.exams) ? state.scheduleData.exams : [];
+  const key = exam => {
+    const parts = String(exam.date || '').split('.');
+    return `${parts[2]?.padStart(4, '20') || ''}-${parts[1] || ''}-${parts[0] || ''} ${String(exam.time || '').padStart(5, '0')}`;
+  };
+  section.classList.toggle('hidden', exams.length === 0);
+  document.getElementById('examCount').textContent = `· ${exams.length}`;
+  for (const exam of [...exams].sort((a, b) => key(a).localeCompare(key(b)))) {
+    const card = document.createElement('article');
+    card.className = 'exam-card';
+    const meta = document.createElement('p');
+    meta.className = 'exam-meta';
+    meta.textContent = `${exam.date || 'Дата уточняется'} · ${exam.time || 'Время уточняется'}`;
+    const title = document.createElement('h3');
+    title.textContent = exam.subj || 'Предмет уточняется';
+    const info = document.createElement('p');
+    info.textContent = [exam.type, exam.aud ? `ауд. ${exam.aud}` : 'Аудитория уточняется'].filter(Boolean).join(' · ');
+    card.append(meta, title, info);
+    list.append(card);
+  }
+}

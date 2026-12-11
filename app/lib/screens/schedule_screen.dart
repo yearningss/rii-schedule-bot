@@ -10,6 +10,7 @@ import '../widgets/para_card.dart';
 import '../widgets/sliding_selector.dart';
 import '../widgets/teacher_modal_sheet.dart';
 import 'bells_screen.dart';
+import '../widgets/exam_schedule_sheet.dart';
 import 'group_picker_screen.dart';
 import 'settings_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -634,6 +635,8 @@ class _ScheduleScreenState extends State<ScheduleScreen>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    final exams = (_scheduleJson?['exams'] as List? ?? [])
+        .whereType<Map<String, dynamic>>().toList();
     final scheduleMap = _scheduleJson?['scheduleData'] as Map<String, dynamic>?;
     final weekMap =
         scheduleMap?[_selectedWeek.toString()] as Map<String, dynamic>?;
@@ -753,6 +756,24 @@ class _ScheduleScreenState extends State<ScheduleScreen>
           constraints: const BoxConstraints(maxWidth: 840),
           child: Column(
             children: [
+              if (exams.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.event_note_rounded),
+                      label: Text('Сессия · ${exams.length}'),
+                      onPressed: () => showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        showDragHandle: true,
+                        builder: (_) => ExamScheduleSheet(exams: exams),
+                      ),
+                    ),
+                  ),
+                ),
               // Полоса выбора дней недели
               Container(
                 padding:

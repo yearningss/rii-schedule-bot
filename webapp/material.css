@@ -338,3 +338,14 @@ button:active { border-radius: var(--md-sys-shape-corner-small); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Компактный раскрывающийся список экзаменов и консультаций. */
+.exam-section { margin: 0 0 16px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 24px; background: var(--md-sys-color-surface-container-low); }
+.exam-section summary { padding: 14px 18px; cursor: pointer; font-weight: 650; min-height: 48px; box-sizing: border-box; }
+.exam-section summary:focus-visible { outline: 2px solid currentColor; border-radius: 24px; }
+.exam-list { padding: 0 16px 8px; }
+.exam-card { padding: 12px 0; overflow-wrap: anywhere; }
+.exam-card + .exam-card { border-top: 1px solid var(--md-sys-color-outline-variant); }
+.exam-card p { margin: 4px 0; font-size: 14px; }
+.exam-card h3 { margin: 6px 0; font-size: 18px; }
+.exam-meta { font-weight: 650; color: var(--md-sys-color-primary); }
