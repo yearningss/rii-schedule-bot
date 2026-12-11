@@ -78,6 +78,8 @@
 
     <!-- Основной контент расписания -->
     <main class="schedule-container" id="scheduleContainer">
+      <button type="button" id="pushSubscribeBtn" class="group-btn hidden">Включить объявления</button>
+      <p id="pushStatus" role="status" aria-live="polite"></p>
       <details id="examSection" class="exam-section hidden">
         <summary>Сессия <span id="examCount"></span></summary>
         <div id="examList" class="exam-list"></div>
@@ -183,5 +185,6 @@
 
   <script src="/sliding-selector.js?v=13"></script>
   <script src="/app.js?v=15"></script>
+  <script src="/push.js?v=1"></script>
 </body>
 </html>

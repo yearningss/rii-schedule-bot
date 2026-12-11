@@ -1,0 +1,66 @@
+// Разрешение запрашивается только после нажатия кнопки пользователем.
+(async () => {
+  const button = document.getElementById('pushSubscribeBtn');
+  if (!button || !('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  const status = document.getElementById('pushStatus');
+  const key = name => {
+    let value = localStorage.getItem(name);
+    if (!value) {
+      value = Array.from(crypto.getRandomValues(new Uint8Array(32)), x => x.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(name, value);
+    }
+    return value;
+  };
+  const save = async token => {
+    const response = await fetch('/api/push/subscription', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({installation:key('push_installation'), secret:key('push_secret'), token, platform:'web'})
+    });
+    if (!response.ok) throw new Error('Не удалось сохранить подписку. Попробуйте позже.');
+  };
+  try {
+    const response = await fetch('/api/push/config');
+    if (!response.ok) return;
+    const config = await response.json();
+    if (!config.web?.appId || !config.vapidKey) return;
+    const app = await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js');
+    const fcm = await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js');
+    if (!await fcm.isSupported()) return;
+    const messaging = fcm.getMessaging(app.initializeApp(config.web));
+    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {scope:'/push-notifications/'});
+    const token = () => fcm.getToken(messaging, {vapidKey:config.vapidKey, serviceWorkerRegistration:registration});
+    const updateLabel = () => {button.textContent = localStorage.getItem('push_announcements') === 'true' ? 'Отключить объявления' : 'Включить объявления';};
+    button.classList.remove('hidden');
+    updateLabel();
+    if (Notification.permission === 'granted' && localStorage.getItem('push_announcements') === 'true') {
+      try { await save(await token()); } catch (_) {}
+    }
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        if (localStorage.getItem('push_announcements') === 'true') {
+          await save(null);
+          localStorage.setItem('push_announcements', 'false');
+          try { await fcm.deleteToken(messaging); } catch (_) {}
+          status.textContent = 'Объявления отключены';
+        } else {
+          if (await Notification.requestPermission() !== 'granted') throw new Error('Разрешите уведомления в настройках браузера.');
+          const value = await token();
+          if (!value) throw new Error('Не удалось зарегистрировать браузер.');
+          await save(value);
+          localStorage.setItem('push_announcements', 'true');
+          status.textContent = 'Вы подписаны на объявления';
+        }
+        updateLabel();
+      } catch (error) {status.textContent = error.message || 'Не удалось изменить подписку';}
+      finally {button.disabled = false;}
+    });
+    fcm.onMessage(messaging, message => {
+      if (localStorage.getItem('push_announcements') === 'true' && message.notification) {
+        registration.showNotification(message.notification.title || 'РИИ Расписание', {
+          body: message.notification.body || '', icon:'/favicon.png', data:{url:'https://myrii.ru/'}
+        });
+      }
+    });
+  } catch (_) { /* Ошибка push не мешает загрузке расписания. */ }
+})();

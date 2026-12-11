@@ -7,6 +7,7 @@ import 'services/season_icon_service.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth_screen.dart';
 import 'screens/schedule_screen.dart';
+import 'services/push_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,6 +30,7 @@ void main() async {
   await SeasonIconService.applyLauncherIcon(theme);
 
   runApp(RiiScheduleApp(storage: storage, api: api));
+  PushService.restore(storage);
 }
 
 class RiiScheduleApp extends StatelessWidget {

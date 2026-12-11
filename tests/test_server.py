@@ -352,5 +352,58 @@ class GroupSearchTests(unittest.IsolatedAsyncioTestCase):
             message.answer.assert_awaited_once()
 
 
+class PushSubscriptionTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from services import push_service
+        self.directory = tempfile.TemporaryDirectory()
+        self.path_patch = patch.object(push_service, 'DB_PATH', Path(self.directory.name) / 'test.db')
+        self.path_patch.start()
+        self.client = TestClient(TestServer(web_server.create_web_app()))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.path_patch.stop()
+        self.directory.cleanup()
+
+    async def test_подписку_нельзя_переписать_без_секрета(self):
+        body = {'installation': 'a' * 40, 'secret': 'b' * 64, 'platform': 'web', 'token': 'c' * 80}
+        self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 200)
+        body['secret'] = 'd' * 64
+        self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 403)
+        body.update(installation='e' * 40)
+        self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 409)
+
+    async def test_отписка_и_отклонение_чужого_сайта(self):
+        body = {'installation': 'a' * 40, 'secret': 'b' * 64, 'platform': 'android', 'token': 'c' * 80}
+        self.assertEqual((await self.client.post('/api/push/subscription', json=body, headers={'Origin': 'https://example.com'})).status, 403)
+        self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 200)
+        body['token'] = None
+        self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 200)
+        from services import push_service
+        db = await push_service.connect()
+        try:
+            self.assertIsNone((await (await db.execute('SELECT token FROM subscriptions')).fetchone())[0])
+        finally:
+            await db.close()
+
+    async def test_повтор_кампании_не_дублирует_уведомление(self):
+        from scripts import send_push
+        body = {'installation': 'a' * 40, 'secret': 'b' * 64, 'platform': 'web', 'token': 'c' * 80}
+        await self.client.post('/api/push/subscription', json=body)
+        result = SimpleNamespace(responses=[SimpleNamespace(success=True)])
+        args = ['send_push.py', '--title', 'Обновление', '--text', 'Проверка', '--campaign', 'test-1', '--send']
+        with patch('sys.argv', args), patch('firebase_admin.initialize_app'), patch(
+                'firebase_admin.messaging.send_each_for_multicast', return_value=result) as send:
+            await send_push.main()
+            await send_push.main()
+            self.assertEqual(send.call_count, 1)
+
+    async def test_некорректные_подписки_не_принимаются(self):
+        for body in ([], {}, {'installation': 'short', 'secret': 'x', 'platform': 'web'}):
+            self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 400)
+        self.assertEqual((await self.client.post('/api/push/send', json={})).status, 405)
+
+
 if __name__ == "__main__":
     unittest.main()

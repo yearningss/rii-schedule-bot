@@ -349,3 +349,6 @@ button:active { border-radius: var(--md-sys-shape-corner-small); }
 .exam-card p { margin: 4px 0; font-size: 14px; }
 .exam-card h3 { margin: 6px 0; font-size: 18px; }
 .exam-meta { font-weight: 650; color: var(--md-sys-color-primary); }
+
+#pushStatus:empty { display: none; }
+#pushStatus { font-size: 14px; overflow-wrap: anywhere; }

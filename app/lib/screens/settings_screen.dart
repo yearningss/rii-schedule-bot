@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/season_icon_service.dart';
 import '../services/widget_service.dart';
 import '../services/notification_service.dart';
+import '../services/push_service.dart';
 import '../services/live_schedule_service.dart';
 import 'changelog_screen.dart';
 
@@ -30,6 +31,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  bool _pushBusy = false;
   late UserProfile _profile;
   late ThemeMode _currentThemeMode;
   late NotificationSettings _notifSettings;
@@ -1186,6 +1188,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle:
                     const Text('Получать напоминания о парах и изменениях'),
               ),
+              if (PushService.supported)
+                SwitchListTile(
+                  value: widget.storage.prefs.getBool('push_announcements') ?? false,
+                  title: const Text('Объявления РИИ Расписание'),
+                  subtitle: const Text('Новости сервиса и сообщения разработчика'),
+                  onChanged: _pushBusy ? null : (value) async {
+                    setState(() => _pushBusy = true);
+                    try {
+                      await PushService.setEnabled(widget.storage, value);
+                      if (mounted) setState(() {});
+                    } catch (error) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(error.toString().replaceFirst('Exception: ', '')),
+                        ));
+                      }
+                    } finally {
+                      if (mounted) setState(() => _pushBusy = false);
+                    }
+                  },
+                ),
               if (_notifSettings.enabled) ...[
                 Divider(
                     height: 1,

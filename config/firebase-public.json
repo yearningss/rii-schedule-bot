@@ -1,0 +1,17 @@
+{
+  "android": {
+    "apiKey": "AIzaSyBcFePj6_4CTeEy6UCauRsvi2xZ-n6uyjk",
+    "projectId": "four-nights-in-richcraft-85465",
+    "messagingSenderId": "354679512781",
+    "storageBucket": "four-nights-in-richcraft-85465.firebasestorage.app",
+    "appId": "1:354679512781:android:52d52d649b10c45fe79384"
+  },
+  "web": {
+    "apiKey": "AIzaSyBcFePj6_4CTeEy6UCauRsvi2xZ-n6uyjk",
+    "projectId": "four-nights-in-richcraft-85465",
+    "messagingSenderId": "354679512781",
+    "storageBucket": "four-nights-in-richcraft-85465.firebasestorage.app",
+    "appId": "1:354679512781:web:87c97676906ec0c1e79384",
+    "authDomain": "four-nights-in-richcraft-85465.firebaseapp.com"
+  }
+}

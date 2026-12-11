@@ -604,6 +604,7 @@ async def timing_middleware(request, handler):
 
 # Ограничение нагрузки на публичные точки входа и регистрации устройств.
 _AUTH_LIMITS = {
+    "/api/push/subscription": 300,
     "/api/app/auth/session": 120,
     "/api/app/auth/check": 300,
     "/api/app/auth/yandex": 120,
@@ -631,6 +632,8 @@ def create_auth_limit_middleware():
 
 def create_web_app() -> web.Application:
     app = web.Application(middlewares=[timing_middleware, create_auth_limit_middleware()], client_max_size=32 * 1024)
+    from services.push_service import routes as push_routes
+    push_routes(app)
     app.on_cleanup.append(cleanup_upstream_clients)
     app.on_response_prepare.append(prevent_stale_pages)
     app.router.add_options("/api/{path:.*}", handle_api_preflight)

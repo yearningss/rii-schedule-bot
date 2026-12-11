@@ -33,3 +33,7 @@ app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 app/pubspec.lock
 *.apk
 *.ipa
+
+# Приватные ключи отправки push хранятся вне репозитория
+firebase-admin*.json
+*-firebase-adminsdk-*.json
