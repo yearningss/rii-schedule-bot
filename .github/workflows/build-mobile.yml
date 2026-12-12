@@ -66,6 +66,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          flutter-version: '3.47.6'
           cache: true
 
       - name: Распаковка сертификата подписи (Keystore)
@@ -254,9 +255,9 @@ jobs:
 
   publish-rustore:
     name: Публикация Android в RuStore
-    needs: [build-android, publish-release]
+    needs: [build-android, server, web]
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.publish-release.outputs.published == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     env:
       RUSTORE_KEY_ID: ${{ secrets.RUSTORE_KEY_ID }}
       RUSTORE_PRIVATE_KEY: ${{ secrets.RUSTORE_PRIVATE_KEY }}

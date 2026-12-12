@@ -70,6 +70,27 @@ def checked_body(response, action):
     return data.get("body")
 
 
+def find_submitted_version(token: str, package_name: str, version_code: int):
+    url = f"{API_BASE_URL}/public/v1/application/{package_name}/version"
+    headers = {"Public-Token": token}
+    page = 0
+    while True:
+        response = requests.get(url, headers=headers, params={"page": page, "size": 100}, timeout=30)
+        body = checked_body(response, "Проверка отправленных версий")
+        for version in body["content"]:
+            if version.get("versionCode") != version_code:
+                continue
+            status = version["versionStatus"]
+            if status in {"DRAFT", "DRAFT_EDITING", "DELETED_DRAFT"}:
+                continue
+            if status in {"REJECTED_BY_MODERATOR", "REJECTED_BY_SECURITY", "AUTO_CHECK_FAILED", "ARCHIVED"}:
+                raise RuntimeError(f"Сборка {version_code} уже есть в RuStore со статусом {status}")
+            return version
+        page += 1
+        if page >= body["totalPages"]:
+            return None
+
+
 def get_or_create_draft_version(token: str, package_name: str, publish_type: str, whats_new: str) -> int:
     headers = {"Public-Token": token}
     url = f"{API_BASE_URL}/public/v1/application/{package_name}/version"
@@ -135,11 +156,15 @@ def main():
     parser.add_argument("--whats-new", default=os.environ.get("WHATS_NEW"), help="Описание изменений")
     
     args = parser.parse_args()
+    from pathlib import Path
+    import re
+    root = Path(__file__).resolve().parent.parent
+    release = re.search(r"^version:\s*([^+\s]+)\+(\d+)\s*$",
+                        (root / "app/pubspec.yaml").read_text(encoding="utf-8"), re.MULTILINE)
+    if release is None:
+        parser.error("В pubspec.yaml не указан номер версии и код сборки")
+    version, version_code = release.group(1), int(release.group(2))
     if not args.whats_new:
-        from pathlib import Path
-        import re
-        root = Path(__file__).resolve().parent.parent
-        version = re.search(r"^version:\s*([^+\s]+)", (root / "app/pubspec.yaml").read_text(encoding="utf-8"), re.MULTILINE).group(1)
         changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
         match = re.search(rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## |\Z)", changelog, re.DOTALL)
         args.whats_new = match.group(1).strip() if match else "Обновление расписания и оптимизация работы приложения."
@@ -159,6 +184,10 @@ def main():
     try:
         pem_bytes = normalize_pem_key(args.private_key)
         token = get_auth_token(args.key_id, pem_bytes)
+        submitted = find_submitted_version(token, args.package_name, version_code)
+        if submitted is not None:
+            print(f"Сборка {version_code} уже есть в RuStore: {submitted['versionStatus']}")
+            return
         version_id = get_or_create_draft_version(token, args.package_name, args.publish_type, args.whats_new)
         upload_apk(token, args.package_name, version_id, args.apk)
         commit_version(token, args.package_name, version_id)
