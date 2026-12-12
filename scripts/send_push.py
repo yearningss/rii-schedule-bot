@@ -17,16 +17,30 @@ async def main():
     parser.add_argument("--text", required=True)
     parser.add_argument("--send", action="store_true", help="Отправить; без флага только количество устройств")
     parser.add_argument("--campaign", default="", help="Уникальное имя рассылки для защиты от повторной отправки")
-    parser.add_argument("--installation", default="", help="Только одна установка для проверки доставки")
+    audience = parser.add_mutually_exclusive_group()
+    audience.add_argument("--all", action="store_true", help="Все подписанные устройства")
+    audience.add_argument("--group", type=int, help="ID учебной группы")
+    audience.add_argument("--user", type=int, help="ID пользователя в РИИ Расписание")
+    audience.add_argument("--installation", help="Одна установка для проверки доставки")
     args = parser.parse_args()
     if not 1 <= len(args.title) <= 100 or not 1 <= len(args.text) <= 1000:
         parser.error("Заголовок: до 100 символов, текст: до 1000")
     if args.send and not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", args.campaign):
         parser.error("Для отправки укажите --campaign с уникальным именем рассылки")
+    if args.group is not None and not 0 < args.group < 2**31:
+        parser.error("Некорректный ID группы")
+    if args.user is not None and not (-(2**63) <= args.user < 2**63 and args.user != 0):
+        parser.error("Некорректный ID пользователя")
+    target = ("a.group_id", args.group) if args.group is not None else (
+        ("a.user_id", args.user) if args.user is not None else ("s.installation", args.installation))
+    column, value = target
     db = await connect()
     try:
-        rows = await (await db.execute("SELECT token FROM subscriptions WHERE token IS NOT NULL AND (?='' OR installation=?)",
-                                     (args.installation, args.installation))).fetchall()
+        query = """SELECT s.token FROM subscriptions s
+            LEFT JOIN subscription_audience a USING (installation) WHERE s.token IS NOT NULL"""
+        if value is not None:
+            query += f" AND {column}=?"
+        rows = await (await db.execute(query, () if value is None else (value,))).fetchall()
         print(json.dumps({"devices": len(rows), "sending": args.send}))
         if not args.send or not rows:
             return
@@ -35,7 +49,7 @@ async def main():
         await db.execute("""CREATE TABLE IF NOT EXISTS deliveries (
             campaign TEXT NOT NULL, token_hash TEXT NOT NULL, status TEXT NOT NULL,
             PRIMARY KEY(campaign, token_hash))""")
-        payload_hash = hashlib.sha256((args.title + '\n' + args.text).encode()).hexdigest()
+        payload_hash = hashlib.sha256(json.dumps([args.title, args.text, column, value]).encode()).hexdigest()
         await db.execute("INSERT OR IGNORE INTO campaigns VALUES (?,?)", (args.campaign, payload_hash))
         existing = await (await db.execute("SELECT payload_hash FROM campaigns WHERE name=?", (args.campaign,))).fetchone()
         if existing[0] != payload_hash:
@@ -48,6 +62,11 @@ async def main():
         for start in range(0, len(rows), 500):
             tokens = []
             for row in rows[start:start+500]:
+                current = await (await db.execute(
+                    query + " AND s.token=?", (row[0],) if value is None else (value, row[0]),
+                )).fetchone()
+                if current is None:
+                    continue
                 token_hash = hashlib.sha256(row[0].encode()).hexdigest()
                 claimed = await db.execute("INSERT OR IGNORE INTO deliveries VALUES (?,?,?)",
                                            (args.campaign, token_hash, "pending"))

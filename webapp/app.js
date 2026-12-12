@@ -265,6 +265,7 @@ async function initApp() {
 // Загрузка расписания
 async function loadSchedule() {
   if (!state.currentGroupId) return;
+  window.dispatchEvent(new Event('push-group-changed'));
 
   document.getElementById('examSection').classList.add('hidden');
   document.getElementById('examSection').open = false;

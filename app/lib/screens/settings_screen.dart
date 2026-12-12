@@ -868,7 +868,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final deviceId = widget.storage.getDeviceId();
       final clientUserId = widget.storage.getClientUserId();
 
-      await widget.storage.clearAuth();
+      try {
+        await PushService.signOut(widget.storage);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Не удалось отвязать личные уведомления. Проверьте подключение и повторите выход.'),
+          ));
+        }
+        return;
+      }
+      if (!mounted) return;
       setState(() {
         _profile = widget.storage.getUserProfile();
       });

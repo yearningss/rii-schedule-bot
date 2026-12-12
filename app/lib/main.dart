@@ -22,6 +22,7 @@ void main() async {
 
   final storage = await StorageService.init();
   final api = ApiService();
+  storage.onAudienceChanged = () => PushService.syncAudience(storage);
 
   // Применить сезонную иконку на рабочем столе (автоматически по дате или по настройке)
   final rTime = DateTime.now().toUtc().add(const Duration(hours: 7));

@@ -28,6 +28,8 @@ async def connect():
     await db.execute("""CREATE TABLE IF NOT EXISTS subscriptions (
         installation TEXT PRIMARY KEY, secret_hash TEXT NOT NULL,
         token TEXT UNIQUE, platform TEXT NOT NULL, updated REAL NOT NULL)""")
+    await db.execute("""CREATE TABLE IF NOT EXISTS subscription_audience (
+        installation TEXT PRIMARY KEY, group_id INTEGER, user_id INTEGER)""")
     await db.commit()
     path.chmod(0o600)
     return db
@@ -61,6 +63,19 @@ async def subscription(request):
             or not isinstance(platform, str) or platform not in {"android", "ios", "web"}
             or (token is not None and (not isinstance(token, str) or not re.fullmatch(r"[a-zA-Z0-9_:.-]{20,4096}", token)))):
         raise web.HTTPBadRequest()
+    group_id = data.get("group_id")
+    if group_id is not None and (type(group_id) is not int or not 0 < group_id < 2**31):
+        raise web.HTTPBadRequest()
+    user_id = None
+    auth = request.headers.get("Authorization", "")
+    if auth and token is not None and platform in {"android", "ios"}:
+        from database import get_user_by_auth_token
+        scheme, _, auth_token = auth.partition(" ")
+        if scheme.lower() == "bearer":
+            profile = await get_user_by_auth_token(auth_token)
+            if profile:
+                user_id = profile["user_id"]
+
     digest = hashlib.sha256(secret.encode()).hexdigest()
     db = await connect()
     try:
@@ -82,6 +97,12 @@ async def subscription(request):
             ON CONFLICT(installation) DO UPDATE SET token=excluded.token,
             platform=excluded.platform, updated=excluded.updated""",
             (installation, digest, token, platform, time.time()))
+        if token is None:
+            await db.execute("DELETE FROM subscription_audience WHERE installation=?", (installation,))
+        else:
+            await db.execute("""INSERT INTO subscription_audience VALUES (?, ?, ?)
+                ON CONFLICT(installation) DO UPDATE SET
+                group_id=excluded.group_id, user_id=excluded.user_id""", (installation, group_id, user_id))
         await db.commit()
     finally:
         await db.close()

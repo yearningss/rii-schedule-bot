@@ -399,6 +399,21 @@ class PushSubscriptionTests(unittest.IsolatedAsyncioTestCase):
             await send_push.main()
             self.assertEqual(send.call_count, 1)
 
+    async def test_выбор_аудитории_и_подтверждение_пользователя(self):
+        from scripts import send_push
+        from io import StringIO
+        for letter, group, auth in [('a', 1042, True), ('b', 1042, False), ('c', 1041, False)]:
+            data = {'installation': letter * 40, 'secret': 'd' * 64, 'platform': 'android',
+                    'token': letter * 80, 'group_id': group, 'user_id': 123}
+            with patch('database.get_user_by_auth_token', AsyncMock(return_value={'user_id': 456})):
+                headers = {'Authorization': 'Bearer test'} if auth else {}
+                self.assertEqual((await self.client.post('/api/push/subscription', json=data, headers=headers)).status, 200)
+        for selector, expected in [(['--all'], 3), (['--group', '1042'], 2),
+                                   (['--user', '456'], 1), (['--user', '123'], 0)]:
+            with patch('sys.argv', ['send_push.py', '--title', 'Тест', '--text', 'Тест', *selector]), patch('sys.stdout', new_callable=StringIO) as out:
+                await send_push.main()
+                self.assertEqual(json.loads(out.getvalue())['devices'], expected)
+
     async def test_некорректные_подписки_не_принимаются(self):
         for body in ([], {}, {'installation': 'short', 'secret': 'x', 'platform': 'web'}):
             self.assertEqual((await self.client.post('/api/push/subscription', json=body)).status, 400)

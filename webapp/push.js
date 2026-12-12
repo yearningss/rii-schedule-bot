@@ -17,7 +17,7 @@
   const save = async token => {
     const response = await fetch('/api/push/subscription', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({installation:key('push_installation'), secret:key('push_secret'), token, platform:'web'})
+      body: JSON.stringify({installation:key('push_installation'), secret:key('push_secret'), token, platform:'web', group_id: state.currentGroupId || null})
     });
     if (!response.ok) throw new Error('Не удалось сохранить подписку. Попробуйте позже.');
   };
@@ -39,9 +39,16 @@
     };
     updateLabel();
     button.classList.remove('hidden');
-    if (Notification.permission === 'granted' && localStorage.getItem('push_announcements') === 'true') {
-      try { await save(await token()); } catch (_) {}
-    }
+    const syncGroup = async () => {
+      if (button.disabled || Notification.permission !== 'granted' ||
+          localStorage.getItem('push_announcements') !== 'true') return;
+      try {
+        const value = await token();
+        if (value && !button.disabled && localStorage.getItem('push_announcements') === 'true') await save(value);
+      } catch (_) { /* Повторяем при следующем открытии расписания. */ }
+    };
+    window.addEventListener('push-group-changed', syncGroup);
+    await syncGroup();
     button.addEventListener('click', async () => {
       button.disabled = true;
       status.textContent = '';

@@ -9,10 +9,12 @@ import 'api_service.dart';
 import 'notification_service.dart';
 import 'storage_service.dart';
 
-// Объявления не используют идентификатор аккаунта и не меняют напоминания о парах.
+// Объявления работают отдельно от напоминаний о парах.
 class PushService {
   static StreamSubscription<String>? _refresh;
   static StreamSubscription<RemoteMessage>? _messages;
+  static Future<void> _pendingSave = Future<void>.value();
+  static bool _signingOut = false;
 
   static bool supported = !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
@@ -28,17 +30,33 @@ class PushService {
     return value;
   }
 
-  static Future<void> _save(StorageService storage, String? token) async {
+  static Future<void> _save(StorageService storage, String? token,
+      {bool anonymous = false}) {
+    final save = _pendingSave.then((_) =>
+        _saveSubscription(storage, token, anonymous: anonymous || _signingOut));
+    _pendingSave = save.catchError((Object _) {});
+    return save;
+  }
+
+  static Future<void> _saveSubscription(StorageService storage, String? token,
+      {required bool anonymous}) async {
+    final profile = storage.getUserProfile();
+    final auth = anonymous ? null : profile.authToken;
     final response = await http
         .post(
           Uri.parse('${ApiService.authBaseUrl}/api/push/subscription'),
-          headers: {'Content-Type': 'application/json'},
+          headers: {
+            'Content-Type': 'application/json',
+            if (auth != null && auth.isNotEmpty)
+              'Authorization': 'Bearer $auth',
+          },
           body: jsonEncode({
             'installation': _credential(storage, 'push_installation'),
             'secret': _credential(storage, 'push_secret'),
             'platform':
                 defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
             'token': token,
+            'group_id': profile.groupId,
           }),
         )
         .timeout(const Duration(seconds: 15));
@@ -127,6 +145,29 @@ class PushService {
         );
       }
     });
+  }
+
+  static Future<void> syncAudience(StorageService storage,
+      {bool anonymous = false}) async {
+    if (!supported || storage.prefs.getBool('push_announcements') != true)
+      return;
+    await _initialize();
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null) {
+      if (anonymous) await _save(storage, null);
+      return;
+    }
+    await _save(storage, token, anonymous: anonymous);
+  }
+
+  static Future<void> signOut(StorageService storage) async {
+    _signingOut = true;
+    try {
+      await syncAudience(storage, anonymous: true);
+      await storage.clearAuth();
+    } finally {
+      _signingOut = false;
+    }
   }
 
   static Future<void> restore(StorageService storage) async {

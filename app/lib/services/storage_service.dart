@@ -25,6 +25,7 @@ class StorageService {
   static const String _keyClientUserId = 'client_user_id';
 
   final SharedPreferences prefs;
+  Future<void> Function()? onAudienceChanged;
   late final ValueNotifier<ThemeMode> themeModeNotifier;
 
   StorageService(this.prefs) {
@@ -116,6 +117,7 @@ class StorageService {
   }
 
   Future<void> saveUserProfile(UserProfile profile) async {
+    final before = getUserProfile();
     if (profile.authToken != null) {
       await prefs.setString(_keyAuthToken, profile.authToken!);
     }
@@ -144,6 +146,14 @@ class StorageService {
       await prefs.setString(_keyCustomAvatar, profile.customAvatar!);
     }
     await prefs.setInt(_keySubgroup, profile.subgroup);
+    final after = getUserProfile();
+    if (before.groupId != after.groupId || before.authToken != after.authToken) {
+      try {
+        await onAudienceChanged?.call();
+      } catch (_) {
+        // При следующем открытии приложения подписка синхронизируется снова.
+      }
+    }
   }
 
   Future<void> saveCustomAvatar(String avatar) async {
