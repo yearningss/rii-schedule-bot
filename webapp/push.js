@@ -44,19 +44,18 @@
     }
     button.addEventListener('click', async () => {
       button.disabled = true;
+      status.textContent = '';
       try {
         if (localStorage.getItem('push_announcements') === 'true') {
           await save(null);
           localStorage.setItem('push_announcements', 'false');
           try { await fcm.deleteToken(messaging); } catch (_) {}
-          status.textContent = 'Объявления отключены';
         } else {
           if (await Notification.requestPermission() !== 'granted') throw new Error('Разрешите уведомления в настройках браузера.');
           const value = await token();
           if (!value) throw new Error('Не удалось зарегистрировать браузер.');
           await save(value);
           localStorage.setItem('push_announcements', 'true');
-          status.textContent = 'Вы подписаны на объявления';
         }
         updateLabel();
       } catch (error) {status.textContent = error.message || 'Не удалось изменить подписку';}
