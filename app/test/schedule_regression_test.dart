@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:rii_schedule/services/widget_service.dart';
+import 'package:rii_schedule/services/notification_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,6 +51,51 @@ void main() {
     expect(selected['1']['subj1'], 'Биология');
     expect(lessonsFor(day, 0, compact: true)['1']['subj1'],
         contains('2 п/г: Биология'));
+  });
+  testWidgets('Виджет не сохраняет пары от предыдущей группы', (tester) async {
+    SharedPreferences.setMockInitialValues({'group_id': 1, 'subgroup': 2});
+    final storage = await StorageService.init();
+    const channel = MethodChannel('com.yearnings.rii/widget');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final initial = storage.getUserProfile();
+    await storage.saveScheduleCache(1, await FakeApi().getSchedule(1));
+    await WidgetService.updateWidgetData(profile: initial);
+    final snapshot =
+        jsonDecode(storage.prefs.getString('widget_schedule_json')!);
+    expect(snapshot['_groupId'], 1);
+    expect(snapshot['scheduleData']['1']['1']['1']['subj1'], 'Физика');
+    final changed = initial.copyWith(groupId: 2, groupName: 'Э-21');
+    await storage.saveUserProfile(changed);
+    await WidgetService.updateWidgetData(profile: changed);
+    await WidgetService.updateWidgetData(profile: initial);
+    expect(storage.prefs.getString('widget_schedule_json'), '');
+  });
+  testWidgets(
+      'Отключение напоминаний отменяет старые события, при сбое повторяет запрос',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'group_id': 53,
+      'notifications_enabled': false,
+      'lesson_alarm_ids': <String>['11', '12', '13']
+    });
+    final storage = await StorageService.init();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('com.yearnings.rii/notifications');
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return calls.length > 1;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await NotificationService.refresh(storage);
+    await NotificationService.refresh(storage);
+    await NotificationService.refresh(storage);
+    expect(
+        calls.map((call) => call.method), ['cancelLessons', 'cancelLessons']);
+    expect(calls.last.arguments['ids'], [11, 12, 13]);
+    expect(storage.prefs.getStringList('lesson_alarm_ids'), isEmpty);
   });
   test('Локальный выход без подключения', () async {
     SharedPreferences.setMockInitialValues(
