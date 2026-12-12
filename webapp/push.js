@@ -1,5 +1,8 @@
 // Разрешение запрашивается только после нажатия кнопки пользователем.
 (async () => {
+  const telegramLaunch = new URLSearchParams(location.hash.slice(1));
+  if (window.Telegram?.WebApp?.initData || telegramLaunch.has('tgWebAppPlatform') || telegramLaunch.has('tgWebAppData')) return;
+
   const button = document.getElementById('pushSubscribeBtn');
   if (!button || !('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
   const status = document.getElementById('pushStatus');
@@ -29,9 +32,13 @@
     const messaging = fcm.getMessaging(app.initializeApp(config.web));
     const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {scope:'/push-notifications/'});
     const token = () => fcm.getToken(messaging, {vapidKey:config.vapidKey, serviceWorkerRegistration:registration});
-    const updateLabel = () => {button.textContent = localStorage.getItem('push_announcements') === 'true' ? 'Отключить объявления' : 'Включить объявления';};
-    button.classList.remove('hidden');
+    const updateLabel = () => {
+      const enabled = localStorage.getItem('push_announcements') === 'true';
+      button.setAttribute('aria-pressed', String(enabled));
+      button.title = enabled ? 'Отключить объявления' : 'Включить объявления';
+    };
     updateLabel();
+    button.classList.remove('hidden');
     if (Notification.permission === 'granted' && localStorage.getItem('push_announcements') === 'true') {
       try { await save(await token()); } catch (_) {}
     }

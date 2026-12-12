@@ -29,13 +29,20 @@
   <link rel="stylesheet" href="/style.css?v=13">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
-  <link rel="stylesheet" href="/material.css?v=15">
+  <link rel="stylesheet" href="/material.css?v=17">
 </head>
 <body>
   <div class="app-container">
     <!-- Шапка -->
     <header class="app-header">
-      <div class="brand-heading"><p class="brand-eyebrow">РИИ АлтГТУ · твой учебный день</p><h1>Расписание</h1></div>
+      <div class="brand-row">
+        <div class="brand-heading"><p class="brand-eyebrow">РИИ АлтГТУ · твой учебный день</p><h1>Расписание</h1></div>
+        <button type="button" id="pushSubscribeBtn" class="push-bell hidden"
+          aria-label="Объявления" aria-pressed="false" title="Включить объявления">
+          <span class="push-bell-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+      <p id="pushStatus" role="status" aria-live="polite"></p>
       <div class="header-top">
         <button id="groupSelectBtn" class="group-btn">
           <span id="currentGroupName">Выбрать группу</span>
@@ -78,8 +85,6 @@
 
     <!-- Основной контент расписания -->
     <main class="schedule-container" id="scheduleContainer">
-      <button type="button" id="pushSubscribeBtn" class="group-btn hidden">Включить объявления</button>
-      <p id="pushStatus" role="status" aria-live="polite"></p>
       <details id="examSection" class="exam-section hidden">
         <summary>Сессия <span id="examCount"></span></summary>
         <div id="examList" class="exam-list"></div>
@@ -185,6 +190,6 @@
 
   <script src="/sliding-selector.js?v=13"></script>
   <script src="/app.js?v=15"></script>
-  <script src="/push.js?v=1"></script>
+  <script src="/push.js?v=2"></script>
 </body>
 </html>

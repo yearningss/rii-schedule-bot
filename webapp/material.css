@@ -350,5 +350,35 @@ button:active { border-radius: var(--md-sys-shape-corner-small); }
 .exam-card h3 { margin: 6px 0; font-size: 18px; }
 .exam-meta { font-weight: 650; color: var(--md-sys-color-primary); }
 
+/* Объявления доступны в браузере через кнопку в шапке. */
+.brand-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.push-bell {
+  position: relative; flex: 0 0 48px; display: grid; place-items: center;
+  inline-size: 48px; block-size: 48px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface-variant); cursor: pointer;
+}
+.push-bell:hover { background: var(--md-sys-color-surface-container-high); }
+.push-bell[aria-pressed="true"] {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  border-color: transparent;
+}
+.push-bell:disabled { opacity: .6; cursor: progress; }
+.push-bell-icon {
+  position: relative; inline-size: 14px; block-size: 14px;
+  margin-block-end: 4px; border: 2px solid currentColor; border-radius: 8px 8px 3px 3px;
+}
+.push-bell-icon::before, .push-bell-icon::after {
+  content: ""; position: absolute; inset-inline-start: 50%; translate: -50% 0;
+  background: currentColor; border-radius: 5px;
+}
+.push-bell-icon::before { inline-size: 20px; block-size: 2px; inset-block-end: -2px; }
+.push-bell-icon::after { inline-size: 5px; block-size: 2px; inset-block-end: -6px; }
 #pushStatus:empty { display: none; }
-#pushStatus { font-size: 14px; overflow-wrap: anywhere; }
+#pushStatus { margin: 0 0 8px; color: var(--text-secondary); font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  .brand-row { align-items: center; margin-bottom: 8px; }
+  .brand-row .brand-heading { margin-bottom: 0; }
+}
