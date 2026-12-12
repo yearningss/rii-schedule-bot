@@ -224,7 +224,7 @@ class _AuthScreenState extends State<AuthScreen> {
         setState(() => _isYandexLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: const Text(
+              content: Text(
                   'Не удалось войти через Яндекс ID. Попробуйте снова.')),
         );
       }
@@ -337,7 +337,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     const SizedBox(height: 16),
                     const Text(
                       'Ожидание подтверждения в Telegram...',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),
@@ -395,7 +395,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ? const SizedBox(
                                   width: 22,
                                   height: 22,
-                                  child: const CircularProgressIndicator(
+                                  child: CircularProgressIndicator(
                                       color: Colors.white, strokeWidth: 2),
                                 )
                               : Row(
@@ -405,13 +405,13 @@ class _AuthScreenState extends State<AuthScreen> {
                                       width: 24,
                                       height: 24,
                                       decoration: const BoxDecoration(
-                                        color: const Color(0xFFFC3F1D),
+                                        color: Color(0xFFFC3F1D),
                                         shape: BoxShape.circle,
                                       ),
                                       alignment: Alignment.center,
                                       child: const Text(
                                         'Я',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           color: Colors.white,
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
@@ -422,7 +422,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                     const SizedBox(width: 10),
                                     const Text(
                                       'Войти с Яндекс ID',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.bold),
                                     ),

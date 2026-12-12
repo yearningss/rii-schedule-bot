@@ -387,6 +387,23 @@ class PushSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await db.close()
 
+    async def test_проверка_получателя_на_новых_устройствах(self):
+        from scripts import send_push
+        for letter, checked in [('a', True), ('b', False)]:
+            data = {'installation': letter * 40, 'secret': 'd' * 64, 'platform': 'android',
+                    'token': letter * 80, 'group_id': 1042, 'check_recipient': checked}
+            self.assertEqual((await self.client.post('/api/push/subscription', json=data)).status, 200)
+        result = SimpleNamespace(responses=[SimpleNamespace(success=True)])
+        args = ['send_push.py', '--title', 'Тест', '--text', 'Проверка', '--group', '1042',
+                '--campaign', 'checked', '--send']
+        with patch('sys.argv', args), patch('firebase_admin.initialize_app'), patch(
+                'firebase_admin.messaging.send_each_for_multicast', return_value=result) as send:
+            await send_push.main()
+            sent = {call.args[0].tokens[0]: call.args[0] for call in send.call_args_list}
+            self.assertIsNone(sent['a' * 80].notification)
+            self.assertEqual(sent['a' * 80].data['rii_id'], '1042')
+            self.assertIsNotNone(sent['b' * 80].notification)
+
     async def test_повтор_кампании_не_дублирует_уведомление(self):
         from scripts import send_push
         body = {'installation': 'a' * 40, 'secret': 'b' * 64, 'platform': 'web', 'token': 'c' * 80}

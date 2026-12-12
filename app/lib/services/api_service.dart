@@ -10,7 +10,7 @@ class ApiService {
 
   // Загрузка списка всех групп института
   Future<List<GroupItem>> getGroups() async {
-    final res = await http.get(Uri.parse('$baseUrl/api/groups'));
+    final res = await http.get(Uri.parse('$baseUrl/api/groups')).timeout(const Duration(seconds: 12));
     if (res.statusCode == 200) {
       final List<dynamic> data = jsonDecode(utf8.decode(res.bodyBytes));
       return data.map((json) => GroupItem.fromJson(json)).toList();
@@ -22,7 +22,7 @@ class ApiService {
   // Загрузка расписания конкретной группы
   Future<Map<String, dynamic>> getSchedule(int groupId) async {
     final res =
-        await http.get(Uri.parse('$baseUrl/api/schedule?group_id=$groupId'));
+        await http.get(Uri.parse('$baseUrl/api/schedule?group_id=$groupId')).timeout(const Duration(seconds: 12));
     if (res.statusCode == 200) {
       return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     }
@@ -123,7 +123,7 @@ class ApiService {
         headers: {
           'Authorization': 'Bearer $authToken',
         },
-      );
+      ).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
       }
@@ -149,11 +149,13 @@ class ApiService {
     if (groupName != null) body['group_name'] = groupName;
     if (subgroup != null) body['subgroup'] = subgroup;
     if (avatarUrl != null) body['avatar_url'] = avatarUrl;
-    if (notificationsEnabled != null)
+    if (notificationsEnabled != null) {
       body['notifications_enabled'] = notificationsEnabled ? 1 : 0;
+    }
     if (notifyBeforeMins != null) body['notify_before_mins'] = notifyBeforeMins;
-    if (notifyLessonStart != null)
+    if (notifyLessonStart != null) {
       body['notify_lesson_start'] = notifyLessonStart ? 1 : 0;
+    }
     if (notifyBreaks != null) body['notify_breaks'] = notifyBreaks ? 1 : 0;
     if (notifyChanges != null) body['notify_changes'] = notifyChanges ? 1 : 0;
 
@@ -165,7 +167,7 @@ class ApiService {
           'Authorization': 'Bearer $authToken',
         },
         body: jsonEncode(body),
-      );
+      ).timeout(const Duration(seconds: 10));
 
       if (res.statusCode == 200) {
         return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
@@ -195,21 +197,25 @@ class ApiService {
       'platform': platform ??
           (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android'),
     };
-    if (clientUserId != null && clientUserId.isNotEmpty)
+    if (clientUserId != null && clientUserId.isNotEmpty) {
       body['client_user_id'] = clientUserId;
+    }
     if (groupId != null) body['group_id'] = groupId;
     if (groupName != null) body['group_name'] = groupName;
     if (subgroup != null) body['subgroup'] = subgroup;
-    if (notificationsEnabled != null)
+    if (notificationsEnabled != null) {
       body['notifications_enabled'] = notificationsEnabled ? 1 : 0;
+    }
     if (notifyBeforeMins != null) body['notify_before_mins'] = notifyBeforeMins;
-    if (notifyLessonStart != null)
+    if (notifyLessonStart != null) {
       body['notify_lesson_start'] = notifyLessonStart ? 1 : 0;
+    }
     if (notifyBreaks != null) body['notify_breaks'] = notifyBreaks ? 1 : 0;
     if (notifyChanges != null) body['notify_changes'] = notifyChanges ? 1 : 0;
     if (appVersion != null) body['app_version'] = appVersion;
-    if (authToken != null && authToken.isNotEmpty)
+    if (authToken != null && authToken.isNotEmpty) {
       body['auth_token'] = authToken;
+    }
 
     try {
       final res = await http

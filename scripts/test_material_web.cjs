@@ -39,6 +39,38 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('[data-security-probe]').count(),0);
   await page.locator('#closeModalBtn').click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  if (width === 390) {
+    await page.evaluate(async () => {
+      const original = window.fetch;
+      let finish;
+      window.fetch = () => new Promise(resolve => {finish = resolve;});
+      state.currentGroupId = 1;
+      const slow = loadSchedule();
+      state.currentGroupId = 2;
+      state.userChangedManually = false;
+      getRubtsovskDate = () => new Date(2026,11,13,12);
+      window.fetch = async () => Response.json({weekNumber:1, scheduleData:{2:{1:{1:{isDouble:true,subj2:'Химия'}}}}});
+      await loadSchedule();
+      finish(Response.json({weekNumber:1,scheduleData:{}}));
+      await slow;
+      window.fetch = original;
+    });
+    assert.match(await page.locator('#scheduleCards').innerText(),/Химия/);
+    await page.locator('[data-sg="1"]').click();
+    assert.equal(await page.locator('.para-card').count(),0);
+    assert.ok(await page.locator('#emptyState').isVisible());
+    await page.evaluate(async () => {
+      const original = window.fetch;
+      window.fetch = async () => new Response('',{status:503});
+      await loadSchedule();
+      window.fetch = original;
+    });
+    await page.locator('[data-day="2"]').click();
+    assert.ok(await page.locator('#loadError').isVisible());
+    assert.ok(!await page.locator('#emptyState').isVisible());
+    await page.locator('#retrySchedule').click();
+    await page.locator('.para-card').first().waitFor();
+  }
   assert.deepEqual(errors,[]);
   if (process.env.OUTPUT_DIR) await page.screenshot({path:require("node:path").join(process.env.OUTPUT_DIR, `mini-app-${scheme}-${width}.png`),fullPage:true});
   console.log(`УСПЕХ Mini App ${scheme} ${width}`);await page.close();

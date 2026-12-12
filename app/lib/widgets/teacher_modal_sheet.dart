@@ -311,7 +311,7 @@ class _TeacherModalSheetState extends State<TeacherModalSheet> {
                       ),
                       icon: const Icon(Icons.open_in_browser_rounded, size: 18),
                       label: const Text('На сайте РИИ',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                          style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ],
@@ -527,7 +527,7 @@ class _TeachersCatalogSheetState extends State<TeachersCatalogSheet> {
             // Список преподавателей
             Expanded(
               child: _isLoading
-                  ? const Center(child: const CircularProgressIndicator())
+                  ? const Center(child: CircularProgressIndicator())
                   : _filteredTeachers.isEmpty
                       ? Center(
                           child: Text(

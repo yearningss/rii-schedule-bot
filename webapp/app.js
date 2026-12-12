@@ -140,13 +140,8 @@ async function syncUserWithBot(groupId, groupName, subgroup) {
 async function fetchUserBotSettings() {
   if (!tg?.initData) return null;
   try {
-    const res = await fetch(`${authBaseUrl}/api/user`, { headers: { "X-Telegram-Init-Data": tg.initData } });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.group_id) {
-        return data;
-      }
-    }
+    const data = await fetchJson(`${authBaseUrl}/api/user`, {headers: {"X-Telegram-Init-Data":tg.initData}});
+    if (data.group_id) return data;
   } catch (e) {
     console.warn('Не удалось загрузить настройки пользователя:', e);
   }
@@ -216,13 +211,47 @@ function updateDynamicFavicon() {
   }
 }
 
+let requestNumber = 0;
+let dayStamp = getRubtsovskDate().toDateString();
+const loadError = document.getElementById('loadError');
+const offlineNotice = document.createElement('p');
+offlineNotice.hidden = true;
+el.scheduleCards.before(offlineNotice);
+
+async function fetchJson(url, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {...options, signal:controller.signal});
+    if (!response.ok) throw new Error('Ошибка загрузки');
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function showLoadError() {
+  el.loadingState.classList.add('hidden');
+  el.emptyState.classList.add('hidden');
+  loadError.classList.remove('hidden');
+}
+
+document.getElementById('retrySchedule').onclick = () => {
+  if (state.allGroups.length && state.currentGroupId) loadSchedule();
+  else initApp();
+};
+
 // Загрузка списка групп и инициализация
 async function initApp() {
   updateDynamicFavicon();
   try {
-    const res = await fetch('/api/groups');
-    if (!res.ok) throw new Error('Ошибка сети');
-    state.allGroups = await res.json();
+    loadError.classList.add('hidden');
+    el.loadingState.classList.remove('hidden');
+    state.allGroups = await fetchJson('/api/groups');
+    if (!Array.isArray(state.allGroups) || !state.allGroups.length) {
+      state.allGroups = [];
+      throw new Error('Нет групп');
+    }
     renderGroupsList();
 
     // 1. Проверяем настройки пользователя из Telegram-бота
@@ -246,7 +275,8 @@ async function initApp() {
         localStorage.setItem('selected_group_id', g.id);
         localStorage.setItem('selected_group_name', g.name);
       }
-    } else if (!state.currentGroupId && state.allGroups.length > 0) {
+    }
+    if (!state.currentGroupId && state.allGroups.length > 0) {
       // Если вообще ничего не выбрано
       state.currentGroupId = state.allGroups[0].id;
       state.currentGroupName = state.allGroups[0].name;
@@ -258,6 +288,7 @@ async function initApp() {
       loadSchedule();
     }
   } catch (err) {
+    showLoadError();
     console.error('Ошибка инициализации:', err);
   }
 }
@@ -265,6 +296,11 @@ async function initApp() {
 // Загрузка расписания
 async function loadSchedule() {
   if (!state.currentGroupId) return;
+  const request = ++requestNumber;
+  const group = state.currentGroupId;
+  state.scheduleData = null;
+  loadError.classList.add('hidden');
+  offlineNotice.hidden = true;
   window.dispatchEvent(new Event('push-group-changed'));
 
   document.getElementById('examSection').classList.add('hidden');
@@ -275,9 +311,14 @@ async function loadSchedule() {
   el.liveStatusBar.classList.add('hidden');
 
   try {
-    const res = await fetch(`/api/schedule?group_id=${state.currentGroupId}`);
-    if (!res.ok) throw new Error('Ошибка загрузки расписания');
-    state.scheduleData = await res.json();
+    const data = await fetchJson(`/api/schedule?group_id=${group}`);
+    if (request !== requestNumber || state.currentGroupId !== group) return;
+    if (!data?.scheduleData || typeof data.scheduleData !== 'object') throw new Error('Нет расписания');
+    state.scheduleData = data;
+    if (data.offlineAt) {
+      offlineNotice.textContent = 'Офлайн · сохранено ' + new Date(data.offlineAt).toLocaleString('ru-RU');
+      offlineNotice.hidden = false;
+    }
     renderExams();
 
     const siteWeek = parseInt(state.scheduleData.weekNumber || 1);
@@ -287,7 +328,7 @@ async function loadSchedule() {
 
     // Первичная установка текущей недели и дня
     if (!state.userChangedManually) {
-      state.currentWeek = siteWeek;
+      state.currentWeek = rDay === 7 ? 3 - siteWeek : siteWeek;
       state.currentDay = rDay > 6 ? 1 : rDay;
     }
 
@@ -295,9 +336,9 @@ async function loadSchedule() {
     updateDaysNavUI();
     renderSchedule();
   } catch (err) {
-    console.error('Ошибка расписания:', err);
-    el.loadingState.classList.add('hidden');
-    el.emptyState.classList.remove('hidden');
+    if (request !== requestNumber) return;
+    state.scheduleData = null;
+    showLoadError();
   }
 }
 
@@ -345,8 +386,8 @@ function renderTeacherHtml(teacher, post) {
 
 // Отрисовка расписания на выбранный день
 function renderSchedule() {
-  el.loadingState.classList.add('hidden');
   if (!state.scheduleData) return;
+  el.loadingState.classList.add('hidden');
 
   const weekData = state.scheduleData.scheduleData?.[String(state.currentWeek)] || {};
   const dayData = weekData[String(state.currentDay)] || {};
@@ -360,7 +401,12 @@ function renderSchedule() {
 
   const curMins = rDate.getHours() * 60 + rDate.getMinutes();
 
-  const sortedParas = Object.keys(dayData).sort((a, b) => parseInt(a) - parseInt(b));
+  const sortedParas = Object.keys(dayData).filter(key => {
+    const lesson = dayData[key];
+    return lesson && (!lesson.isDouble || [1,2].some(i =>
+      (!state.subgroup || state.subgroup === i) &&
+      (lesson['subj'+i]?.trim() || String(lesson['aud'+i] ?? '').trim())));
+  }).sort((a, b) => parseInt(a) - parseInt(b));
 
   if (sortedParas.length === 0) {
     el.scheduleCards.innerHTML = '';
@@ -379,7 +425,7 @@ function renderSchedule() {
     for (const pStr of sortedParas) {
       const pN = parseInt(pStr);
       const tInfo = parseParaTime(paraTimes[pStr], pN);
-      if (tInfo.s <= curMins && curMins <= tInfo.e) {
+      if (tInfo.s <= curMins && curMins < tInfo.e) {
         ongoingPara = { pN, rem: tInfo.e - curMins, eStr: tInfo.eStr };
         break;
       } else if (curMins < tInfo.s && !nextPara) {
@@ -421,10 +467,10 @@ function renderSchedule() {
     let badgeHtml = '';
 
     if (isToday) {
-      if (curMins > tInfo.e) {
+      if (curMins >= tInfo.e) {
         statusClass = '';
         badgeHtml = '<span class="para-badge badge-completed">Завершена</span>';
-      } else if (tInfo.s <= curMins && curMins <= tInfo.e) {
+      } else if (tInfo.s <= curMins && curMins < tInfo.e) {
         statusClass = 'is-ongoing';
         badgeHtml = '<span class="para-badge badge-ongoing">Идет сейчас</span>';
       } else if (curMins < tInfo.s && !foundNext) {
@@ -863,6 +909,23 @@ window.addEventListener('appinstalled', () => {
 // Запуск приложения
 setupSlidingIndicators();
 updateSubgroupButtonsUI();
+function updateClock() {
+  if (document.hidden) return;
+  const today = getRubtsovskDate().toDateString();
+  if (today !== dayStamp) {
+    dayStamp = today;
+    state.userChangedManually = false;
+    loadSchedule();
+  } else if (state.scheduleData) {
+    renderSchedule();
+  }
+}
+setInterval(updateClock, 30000);
+document.addEventListener('visibilitychange', updateClock);
+window.addEventListener('online', () => {
+  if (!state.allGroups.length) initApp();
+  else if (state.scheduleData?.offlineAt || !loadError.classList.contains('hidden')) loadSchedule();
+});
 initApp();
 
 // Сессия не зависит от выбранной недели и подгруппы.

@@ -209,6 +209,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _notifSettings = newSettings;
     });
     await widget.storage.saveNotificationSettings(newSettings);
+    NotificationService.refresh(widget.storage);
 
     if (newSettings.enabled) {
       await NotificationService.requestPermission();
@@ -219,8 +220,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _refreshProfileFromServer() async {
     if (_profile.authToken == null) return;
-    final data = await widget.api.getProfile(_profile.authToken!);
-    if (data != null && mounted) {
+    final original = _profile;
+    final settings = _notifSettings;
+    final data = await widget.api.getProfile(original.authToken!);
+    if (data != null && mounted && identical(original,_profile) && identical(settings,_notifSettings) &&
+        widget.storage.getUserProfile().authToken==original.authToken) {
       setState(() {
         _profile = _profile.copyWith(
           userId: data['user_id'] is int
@@ -262,6 +266,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
       await widget.storage.saveUserProfile(_profile);
       await widget.storage.saveNotificationSettings(_notifSettings);
+      NotificationService.refresh(widget.storage);
+      WidgetService.updateWidgetData(profile:_profile);
     }
   }
 
@@ -307,9 +313,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: const Text(
+          content: Text(
               'Тестовое уведомление отправлено. Проверьте шторку уведомлений.'),
-          duration: const Duration(seconds: 4),
+          duration: Duration(seconds: 4),
         ),
       );
     }
@@ -325,8 +331,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _profile = _profile.copyWith(subgroup: sg);
     });
     await widget.storage.saveSubgroup(sg);
-    await _syncProfileToServer();
+    NotificationService.refresh(widget.storage);
     WidgetService.updateWidgetData(profile: _profile);
+    await _syncProfileToServer();
   }
 
   Future<void> _changeGroup() async {
@@ -344,8 +351,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _profile.copyWith(groupId: selected.id, groupName: selected.name);
       });
       await widget.storage.saveUserProfile(_profile);
-      await _syncProfileToServer();
+      NotificationService.refresh(widget.storage);
       WidgetService.updateWidgetData(profile: _profile);
+      await _syncProfileToServer();
     }
   }
 
@@ -411,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 const Text(
                   'Вышла новая версия приложения РИИ АлтГТУ.\n\nЧто нового:',
-                  style: const TextStyle(fontWeight: FontWeight.w500),
+                  style: TextStyle(fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -449,7 +457,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onPressed: () {
                   Navigator.pop(ctx);
                   Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => ChangelogScreen()));
+                      MaterialPageRoute(builder: (_) => const ChangelogScreen()));
                 },
                 child: const Text('Что нового'),
               ),
@@ -477,7 +485,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() => _isCheckingUpdate = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: const Text(
+              content: Text(
                   'Не удалось связаться с сервером для проверки обновлений')),
         );
       }
@@ -489,7 +497,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius:
-            const BorderRadius.vertical(top: const Radius.circular(20)),
+            BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         return SafeArea(
@@ -501,7 +509,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 const Text(
                   'Выбор аватара',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
@@ -597,7 +605,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius:
-            const BorderRadius.vertical(top: const Radius.circular(20)),
+            BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
@@ -620,7 +628,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         children: [
                           const Text(
                             'Иконка приложения',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.bold),
                           ),
                           IconButton(
@@ -672,7 +680,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             title: const Text(
                               'Авто (по календарю)',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                             subtitle: Text(
@@ -893,8 +901,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await _syncProfileToServer();
       } catch (_) {}
 
+      if(!mounted)return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: const Text('Вы вышли из профиля Telegram')),
+        const SnackBar(content: Text('Вы вышли из профиля')),
       );
     }
   }
@@ -910,7 +919,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(
         title: const Text(
           'Настройки',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         elevation: 0,
       ),
@@ -1146,7 +1155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 title: const Text('Сезонная иконка и стиль',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(
                   _seasonIconPref == 'auto'
                       ? 'Авто: ${_currentSeasonTheme.title}'
@@ -1162,7 +1171,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.account_circle_rounded,
                     color: Theme.of(context).colorScheme.tertiary),
                 title: const Text('Сменить значок профиля',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle:
                     const Text('Выбрать значок академической специальности'),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -1194,7 +1203,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 secondary: Icon(Icons.notifications_active_rounded,
                     color: Theme.of(context).colorScheme.primary),
                 title: const Text('Уведомления о занятиях',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle:
                     const Text('Получать напоминания о парах и изменениях'),
               ),
@@ -1364,7 +1373,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: Icon(Icons.mark_email_read_rounded,
                       color: Theme.of(context).colorScheme.tertiary),
                   title: const Text('Отправить тестовое уведомление',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: const Text(
                       'Проверить всплывающие баннеры и звук на телефоне'),
                   trailing: const Icon(Icons.send_rounded, size: 20),
@@ -1377,7 +1386,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: Icon(Icons.app_settings_alt_rounded,
                       color: Theme.of(context).colorScheme.tertiary),
                   title: const Text('Системные настройки уведомлений',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: const Text(
                       'Открыть параметры разрешений и звука в Android / iOS'),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 20),
@@ -1401,7 +1410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.refresh_rounded,
                     color: Theme.of(context).colorScheme.tertiary),
                 title: const Text('Проверить обновления',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(_isCheckingUpdate
                     ? 'Проверка...'
                     : 'Текущая версия: ${AppInfo.fullVersionText}'),
@@ -1409,7 +1418,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: const CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.chevron_right_rounded),
                 onTap: _isCheckingUpdate ? null : _checkForUpdate,
@@ -1436,13 +1445,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.history_rounded,
                     color: Theme.of(context).colorScheme.tertiary),
                 title: const Text('История изменений',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text(
                     'Список всех релизов с GitHub и описание новшеств'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
                   Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => ChangelogScreen()));
+                      MaterialPageRoute(builder: (_) => const ChangelogScreen()));
                 },
               ),
               Divider(
@@ -1452,7 +1461,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.download_rounded,
                     color: Theme.of(context).colorScheme.primary),
                 title: const Text('Скачать установочный файл заново',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text(
                     'Прямая загрузка APK для Android или IPA для iOS'),
                 trailing: const Icon(Icons.open_in_new_rounded, size: 18),
@@ -1600,14 +1609,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.wifi_tethering_rounded,
                     color: Theme.of(context).colorScheme.primary),
                 title: const Text('Проверить соединение с сервером',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle:
                     const Text('Отправить запрос проверки доступности API РИИ'),
                 trailing: _isCheckingConnection
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: const CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.refresh_rounded),
                 onTap: _isCheckingConnection
@@ -1631,12 +1640,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.access_time_rounded,
                     color: Theme.of(context).colorScheme.primary),
                 title: const Text('Расписание звонков',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text('Длительность пар и перемен в РИИ'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
                   Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => BellsScreen()));
+                      MaterialPageRoute(builder: (_) => const BellsScreen()));
                 },
               ),
               Divider(
@@ -1646,7 +1655,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: Icon(Icons.verified_user_rounded,
                     color: Theme.of(context).colorScheme.tertiary),
                 title: const Text('Системные разрешения',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: const Text(
                     'Проверить разрешение на показ уведомлений в ОС'),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -1672,7 +1681,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: Icon(Icons.send_rounded,
                       color: Theme.of(context).colorScheme.primary),
                   title: const Text('Привязать Telegram аккаунт',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   subtitle:
                       const Text('Синхронизация профиля и уведомлений с ботом'),
                   trailing: const Icon(Icons.chevron_right_rounded),

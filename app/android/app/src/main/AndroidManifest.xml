@@ -215,6 +215,14 @@
                 android:resource="@xml/schedule_widget_info" />
         </receiver>
 
+        <!-- Персональные сообщения проверяются до показа даже без сети. -->
+        <receiver android:name=".AudienceReceiver" android:exported="true"
+            android:permission="com.google.android.c2dm.permission.SEND">
+            <intent-filter>
+                <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+            </intent-filter>
+        </receiver>
+
         <!-- Приемник запланированных будильников уведомлений о парах -->
         <receiver
             android:name=".NotificationAlarmReceiver"

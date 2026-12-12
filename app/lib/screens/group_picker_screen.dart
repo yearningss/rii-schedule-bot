@@ -93,7 +93,7 @@ class _GroupPickerScreenState extends State<GroupPickerScreen> {
     return Scaffold(
       appBar: AppBar(
         title:
-            const Text('Выбор группы', style: const TextStyle(fontWeight: FontWeight.bold)),
+            const Text('Выбор группы', style: TextStyle(fontWeight: FontWeight.bold)),
         elevation: 0,
       ),
       body: Column(
@@ -131,7 +131,7 @@ class _GroupPickerScreenState extends State<GroupPickerScreen> {
           // Список групп
           Expanded(
             child: _isLoading
-                ? const Center(child: const CircularProgressIndicator())
+                ? const Center(child: CircularProgressIndicator())
                 : _filteredGroups.isEmpty
                     ? Center(
                         child: Text(

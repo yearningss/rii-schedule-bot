@@ -42,6 +42,7 @@ class PushService {
       {required bool anonymous}) async {
     final profile = storage.getUserProfile();
     final auth = anonymous ? null : profile.authToken;
+    await storage.prefs.setBool('push_sync_pending', true);
     final response = await http
         .post(
           Uri.parse('${ApiService.authBaseUrl}/api/push/subscription'),
@@ -57,11 +58,16 @@ class PushService {
                 defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
             'token': token,
             'group_id': profile.groupId,
+            'check_recipient': true,
           }),
         )
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
       throw Exception('Не удалось сохранить подписку. Попробуйте позже.');
+    }
+    if (storage.getUserProfile().authToken == auth &&
+        storage.getUserProfile().groupId == profile.groupId) {
+      await storage.prefs.remove('push_sync_pending');
     }
   }
 
@@ -149,8 +155,10 @@ class PushService {
 
   static Future<void> syncAudience(StorageService storage,
       {bool anonymous = false}) async {
-    if (!supported || storage.prefs.getBool('push_announcements') != true)
+    if (!supported || storage.prefs.getBool('push_announcements') != true) {
       return;
+    }
+    await storage.prefs.setBool('push_sync_pending',true);
     await _initialize();
     final token = await FirebaseMessaging.instance.getToken();
     if (token == null) {
@@ -163,10 +171,22 @@ class PushService {
   static Future<void> signOut(StorageService storage) async {
     _signingOut = true;
     try {
-      await syncAudience(storage, anonymous: true);
       await storage.clearAuth();
+      if (storage.prefs.getBool('push_announcements') == true) {
+        await storage.prefs.setBool('push_sync_pending', true);
+      }
     } finally {
       _signingOut = false;
+    }
+    unawaited(retryAudience(storage));
+  }
+
+  static Future<void> retryAudience(StorageService storage) async {
+    if (storage.prefs.getBool('push_sync_pending') != true) return;
+    try {
+      await syncAudience(storage);
+    } catch (_) {
+      // Повторим после восстановления связи.
     }
   }
 

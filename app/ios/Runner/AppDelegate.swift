@@ -82,32 +82,26 @@ public struct ScheduleActivityAttributes: ActivityAttributes {
             UNUserNotificationCenter.current().add(req)
           }
           result(true)
-        } else if call.method == "scheduleNotification" {
-          if #available(iOS 10.0, *) {
-            if let args = call.arguments as? [String: Any] {
-              let title = args["title"] as? String ?? "РИИ Расписание"
-              let message = args["message"] as? String ?? ""
-              let epochMillis = args["epochMillis"] as? Double ?? 0
-              let id = args["id"] as? String ?? UUID().uuidString
-
-              let triggerDate = Date(timeIntervalSince1970: epochMillis / 1000.0)
-              let interval = triggerDate.timeIntervalSinceNow
-              let content = UNMutableNotificationContent()
-              content.title = title
-              content.body = message
-              content.sound = .default
-
-              if interval <= 1.0 {
-                let req = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-                UNUserNotificationCenter.current().add(req)
-              } else {
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
-                let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-                UNUserNotificationCenter.current().add(req)
-              }
-            }
-          }
+        } else if call.method == "cancelLessons" {
+          let args = call.arguments as? [String: Any]
+          let ids = (args?["ids"] as? [Int] ?? []).map { "lesson-\($0)" }
+          UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
           result(true)
+        } else if call.method == "scheduleNotification" {
+          guard let args = call.arguments as? [String: Any],
+                let millis = args["epochMillis"] as? NSNumber,
+                let id = args["id"] as? Int else { result(false); return }
+          let interval = Date(timeIntervalSince1970: millis.doubleValue / 1000).timeIntervalSinceNow
+          guard interval > 0 else { result(true); return }
+          let content = UNMutableNotificationContent()
+          content.title = args["title"] as? String ?? "РИИ Расписание"
+          content.body = args["message"] as? String ?? ""
+          content.sound = .default
+          let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+          let req = UNNotificationRequest(identifier: "lesson-\(id)", content: content, trigger: trigger)
+          UNUserNotificationCenter.current().add(req) { error in
+            DispatchQueue.main.async { result(error == nil) }
+          }
         } else if call.method == "openNotificationSettings" {
           if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)

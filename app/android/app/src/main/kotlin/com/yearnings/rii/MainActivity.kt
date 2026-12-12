@@ -136,7 +136,19 @@ class MainActivity: FlutterActivity() {
                     val title = call.argument<String>("title") ?: "РИИ Расписание"
                     val message = call.argument<String>("message") ?: ""
                     val epochMillis = call.argument<Long>("epochMillis") ?: 0L
-                    scheduleExactNotification(id, title, message, epochMillis)
+                    result.success(scheduleExactNotification(id, title, message, epochMillis))
+                }
+                "cancelLessons" -> {
+                    val manager = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                    for (id in call.argument<List<Int>>("ids").orEmpty()) {
+                        val intent = Intent(this, NotificationAlarmReceiver::class.java)
+                        val flags = PendingIntent.FLAG_NO_CREATE or
+                            (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+                        PendingIntent.getBroadcast(this, id, intent, flags)?.let {
+                            manager.cancel(it)
+                            it.cancel()
+                        }
+                    }
                     result.success(true)
                 }
                 "startOrUpdateLiveNotification" -> {
@@ -334,13 +346,10 @@ class MainActivity: FlutterActivity() {
     }
 
     // Точное планирование уведомлений через AlarmManager с пробуждением процессора
-    private fun scheduleExactNotification(id: Int, title: String, message: String, epochMillis: Long) {
-        if (epochMillis <= System.currentTimeMillis()) {
-            showLocalNotification(title, message)
-            return
-        }
+    private fun scheduleExactNotification(id: Int, title: String, message: String, epochMillis: Long): Boolean {
+        if (epochMillis <= System.currentTimeMillis()) return true
         try {
-            val alarmManager = getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
+            val alarmManager = getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return false
             val intent = Intent(this, NotificationAlarmReceiver::class.java).apply {
                 putExtra("id", id)
                 putExtra("title", title)
@@ -356,12 +365,15 @@ class MainActivity: FlutterActivity() {
                     PendingIntent.FLAG_UPDATE_CURRENT
                 }
             )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, epochMillis, pendingIntent)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, epochMillis, pendingIntent)
             } else {
                 alarmManager.setExact(android.app.AlarmManager.RTC_WAKEUP, epochMillis, pendingIntent)
             }
-        } catch (_: Exception) {}
+            return true
+        } catch (_: Exception) { return false }
     }
 }
 
@@ -374,19 +386,19 @@ class NotificationAlarmReceiver : android.content.BroadcastReceiver() {
     }
 
     companion object {
-        fun showNotification(context: Context, id: Int, title: String, message: String) {
+        fun showNotification(context: Context, id: Int, title: String, message: String, personal: Boolean = false) {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val scheduleChannelId = "rii_schedule_alerts_v2"
+            val scheduleChannelId = if (personal) "rii_personal" else "rii_schedule_alerts_v2"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     scheduleChannelId,
-                    "Расписание и пары РИИ",
+                    if (personal) "Объявления РИИ" else "Расписание и пары РИИ",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = "Уведомления о парах, переменах и обновлениях расписания"
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 250, 150, 250)
-                    lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+                    lockscreenVisibility = if (personal) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -408,11 +420,32 @@ class NotificationAlarmReceiver : android.content.BroadcastReceiver() {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(if (personal) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
 
             notificationManager.notify(id, builder.build())
         }
+    }
+}
+
+class AudienceReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("flutter.push_announcements", false)) return
+        val target = when (intent.getStringExtra("rii_target")) {
+            "user" -> {
+                if (prefs.getString("flutter.auth_token", null).isNullOrBlank()) return
+                "flutter.user_id"
+            }
+            "group" -> "flutter.group_id"
+            else -> return
+        }
+        val id = intent.getStringExtra("rii_id") ?: return
+        if (prefs.all[target]?.toString() != id) return
+        val campaign = intent.getStringExtra("rii_campaign") ?: return
+        NotificationAlarmReceiver.showNotification(context, campaign.hashCode(),
+            intent.getStringExtra("rii_title") ?: return,
+            intent.getStringExtra("rii_text") ?: return, true)
     }
 }

@@ -1,5 +1,4 @@
 // Сервис динамических сезонных и праздничных иконок приложения РИИ
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 class SeasonThemeItem {

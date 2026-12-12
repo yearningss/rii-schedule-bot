@@ -188,7 +188,12 @@ struct ScheduleProvider: TimelineProvider {
             return defaultPlaceholder(date: date)
         }
         
-        let weekNumber = jsonObj["weekNumber"] as? Int ?? 1
+        guard jsonObj["_compact"] as? Bool == true,
+              jsonObj["_groupId"] as? Int == sharedDefaults.integer(forKey: "group_id"),
+              jsonObj["_subgroup"] as? Int == subgroup else { return defaultPlaceholder(date: date) }
+        let currentWeek = Int((date.timeIntervalSince1970 + 284400) / 604800)
+        let savedWeek = jsonObj["weekNumber"] as? Int ?? 1
+        let weekNumber = (currentWeek - (jsonObj["_weekIndex"] as? Int ?? currentWeek)).isMultiple(of: 2) ? savedWeek : 3 - savedWeek
         let scheduleData = jsonObj["scheduleData"] as? [String: Any] ?? [:]
         
         // 1. Воскресенье (rDay == 7) - смотрим расписание на понедельник следующей недели
@@ -487,29 +492,11 @@ struct ScheduleProvider: TimelineProvider {
                 teacher = pObj["teacher1"] as? String ?? ""
                 pType = pObj["type1"] as? String ?? ""
             } else {
-                if subgroup == 2 {
-                    let s2 = (pObj["subj2"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let a2 = (pObj["aud2"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let t2 = (pObj["teacher2"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let ty2 = (pObj["type2"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    
-                    if !s2.isEmpty {
-                        subj = s2
-                        aud = a2
-                        teacher = t2
-                        pType = ty2
-                    } else {
-                        subj = pObj["subj1"] as? String ?? ""
-                        aud = pObj["aud1"] as? String ?? ""
-                        teacher = pObj["teacher1"] as? String ?? ""
-                        pType = pObj["type1"] as? String ?? ""
-                    }
-                } else {
-                    subj = pObj["subj1"] as? String ?? ""
-                    aud = pObj["aud1"] as? String ?? ""
-                    teacher = pObj["teacher1"] as? String ?? ""
-                    pType = pObj["type1"] as? String ?? ""
-                }
+                let slot = subgroup == 2 ? "2" : "1"
+                subj = pObj["subj" + slot] as? String ?? ""
+                aud = pObj["aud" + slot] as? String ?? ""
+                teacher = pObj["teacher" + slot] as? String ?? ""
+                pType = pObj["type" + slot] as? String ?? ""
             }
             
             subj = subj.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -840,7 +827,7 @@ struct ScheduleLiveActivity: Widget {
                         .foregroundColor(.secondary)
 
                     let endDate = Date(timeIntervalSince1970: context.state.endTimeEpoch / 1000.0)
-                    Text(timerInterval: Date()...endDate, countsDown: true)
+                    Text(timerInterval: Swift.min(Date(), endDate)...endDate, countsDown: true)
                         .font(.system(.title2, design: .rounded).bold().monospacedDigit())
                         .foregroundColor(context.state.isBreak ? WidgetPalette.tertiary : WidgetPalette.primary)
                 }
@@ -864,7 +851,7 @@ struct ScheduleLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     let endDate = Date(timeIntervalSince1970: context.state.endTimeEpoch / 1000.0)
-                    Text(timerInterval: Date()...endDate, countsDown: true)
+                    Text(timerInterval: Swift.min(Date(), endDate)...endDate, countsDown: true)
                         .font(.system(.title3, design: .rounded).bold().monospacedDigit())
                         .foregroundColor(context.state.isBreak ? WidgetPalette.tertiary : WidgetPalette.primary)
                         .padding(.trailing, 4)
@@ -890,12 +877,12 @@ struct ScheduleLiveActivity: Widget {
                     .foregroundColor(context.state.isBreak ? WidgetPalette.tertiary : WidgetPalette.primary)
             } compactTrailing: {
                 let endDate = Date(timeIntervalSince1970: context.state.endTimeEpoch / 1000.0)
-                Text(timerInterval: Date()...endDate, countsDown: true)
+                Text(timerInterval: Swift.min(Date(), endDate)...endDate, countsDown: true)
                     .font(.caption2.bold().monospacedDigit())
                     .foregroundColor(context.state.isBreak ? WidgetPalette.tertiary : WidgetPalette.primary)
             } minimal: {
                 let endDate = Date(timeIntervalSince1970: context.state.endTimeEpoch / 1000.0)
-                Text(timerInterval: Date()...endDate, countsDown: true)
+                Text(timerInterval: Swift.min(Date(), endDate)...endDate, countsDown: true)
                     .font(.caption2.bold().monospacedDigit())
                     .foregroundColor(context.state.isBreak ? WidgetPalette.tertiary : WidgetPalette.primary)
             }

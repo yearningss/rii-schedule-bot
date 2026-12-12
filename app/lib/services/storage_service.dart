@@ -1,5 +1,6 @@
 // Сервис локального хранения настроек и офлайн-кэша
 import 'dart:convert';
+import 'schedule_data.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +20,7 @@ class StorageService {
   static const String _keyCustomAvatar = 'custom_avatar';
   static const String _keyThemeMode = 'theme_mode';
   static const String _keySeasonIcon = 'season_icon_preference';
-  static const String _keyScheduleCache = 'schedule_cache_';
+  static const String _keyScheduleCache = 'schedule_v2_';
   static const String _keyGroupsCache = 'groups_cache';
   static const String _keyDeviceId = 'device_id';
   static const String _keyClientUserId = 'client_user_id';
@@ -149,7 +150,7 @@ class StorageService {
     final after = getUserProfile();
     if (before.groupId != after.groupId || before.authToken != after.authToken) {
       try {
-        await onAudienceChanged?.call();
+        onAudienceChanged?.call().catchError((Object _) {});
       } catch (_) {
         // При следующем открытии приложения подписка синхронизируется снова.
       }
@@ -219,14 +220,15 @@ class StorageService {
 
   // Офлайн-кэширование расписания
   Future<void> saveScheduleCache(int groupId, Map<String, dynamic> data) async {
-    await prefs.setString('$_keyScheduleCache$groupId', jsonEncode(data));
+    await prefs.setString('$_keyScheduleCache$groupId', jsonEncode({...data,'_savedAt':instituteNow().toIso8601String(), '_groupId':groupId}));
   }
 
   Map<String, dynamic>? getScheduleCache(int groupId) {
     final str = prefs.getString('$_keyScheduleCache$groupId');
     if (str == null) return null;
     try {
-      return jsonDecode(str) as Map<String, dynamic>;
+      final data=jsonDecode(str) as Map<String,dynamic>;
+      return data['_groupId'] == groupId ? datedSchedule(data,instituteNow()) : null;
     } catch (_) {
       return null;
     }

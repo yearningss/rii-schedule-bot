@@ -91,7 +91,6 @@ class ChangelogScreen extends StatefulWidget {
 class _ChangelogScreenState extends State<ChangelogScreen> {
   late final ApiService _api;
   bool _isLoading = true;
-  String? _errorMessage;
   List<ReleaseModel> _releases = [];
   bool _isFromCache = false;
 
@@ -122,10 +121,6 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
           });
         }
       }
-    } else if (isRefresh) {
-      setState(() {
-        _errorMessage = null;
-      });
     }
 
     try {
@@ -143,7 +138,6 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
             _releases = parsed;
             _isLoading = false;
             _isFromCache = false;
-            _errorMessage = null;
           });
         }
         return;
@@ -156,7 +150,6 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
         _releases = _fallbackHistory();
         _isLoading = false;
         _isFromCache = true;
-        _errorMessage = null;
       });
     }
   }
@@ -873,8 +866,9 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
   }
 
   List<String> _parseBodyLines(String raw) {
-    if (raw.trim().isEmpty)
+    if (raw.trim().isEmpty) {
       return ['Улучшения стабильности и исправления ошибок.'];
+    }
     final lines = raw.split('\n');
     final result = <String>[];
     for (var line in lines) {
@@ -959,7 +953,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
                     const SizedBox(height: 16),
                     const Text(
                       'Загрузка реальной истории с GitHub...',
-                      style: const TextStyle(color: Colors.grey, fontSize: 13),
+                      style: TextStyle(color: Colors.grey, fontSize: 13),
                     ),
                   ],
                 ),
@@ -977,7 +971,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
                             const SizedBox(height: 16),
                             const Text(
                               'Не удалось загрузить историю изменений',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 16, fontWeight: FontWeight.bold),
                               textAlign: TextAlign.center,
                             ),
@@ -985,7 +979,7 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
                             const Text(
                               'Проверьте подключение к интернету и повторите попытку.',
                               style:
-                                  const TextStyle(fontSize: 13, color: Colors.grey),
+                                  TextStyle(fontSize: 13, color: Colors.grey),
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 20),
@@ -1222,8 +1216,8 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
                                         icon: const Icon(Icons.download_rounded,
                                             size: 18),
                                         label: Text(
-                                          releaseAsset!.formattedSize.isNotEmpty
-                                              ? 'Скачать $targetLabel (${releaseAsset!.formattedSize})'
+                                          releaseAsset.formattedSize.isNotEmpty
+                                              ? 'Скачать $targetLabel (${releaseAsset.formattedSize})'
                                               : 'Скачать $targetLabel',
                                           style: const TextStyle(fontSize: 12.5),
                                         ),

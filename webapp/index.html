@@ -92,6 +92,10 @@
       <div id="scheduleCards" class="cards-list">
         <!-- Карточки пар генерируются динамически через JS -->
       </div>
+      <div id="loadError" role="alert" class="empty-state hidden">
+        <p class="empty-title">Не удалось загрузить данные</p>
+        <button id="retrySchedule" class="group-btn" type="button">Повторить</button>
+      </div>
       <div id="emptyState" class="empty-state hidden">
         <p class="empty-title">Занятий нет</p>
         <p class="empty-subtitle">В этот день пар в расписании не найдено</p>
@@ -189,7 +193,7 @@
   </div>
 
   <script src="/sliding-selector.js?v=13"></script>
-  <script src="/app.js?v=16"></script>
+  <script src="/app.js?v=17"></script>
   <script src="/push.js?v=4"></script>
 </body>
 </html>

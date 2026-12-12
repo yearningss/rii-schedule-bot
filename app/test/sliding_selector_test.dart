@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/widgets/sliding_selector.dart';
+import 'package:rii_schedule/widgets/sliding_selector.dart';
 
 void main() {
   testWidgets('Плашка движется плавно и меняет направление при новом выборе',

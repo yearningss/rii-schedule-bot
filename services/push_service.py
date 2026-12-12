@@ -76,6 +76,8 @@ async def subscription(request):
             if profile:
                 user_id = profile["user_id"]
 
+    if platform == "android" and data.get("check_recipient") is True:
+        platform = "android_checked"
     digest = hashlib.sha256(secret.encode()).hexdigest()
     db = await connect()
     try:

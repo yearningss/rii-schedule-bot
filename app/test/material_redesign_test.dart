@@ -109,7 +109,7 @@ void main() {
               data: MediaQuery.of(context)
                   .copyWith(textScaler: const TextScaler.linear(1.5)),
               child: child!),
-          home: BellsScreen()));
+          home: const BellsScreen()));
       expect(find.text('08:30 - 10:00'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

@@ -142,17 +142,11 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 teacher = pObj.optString("teacher1", "")
                 pType = pObj.optString("type1", "")
             } else {
-                if (subgroup == 2) {
-                    subj = pObj.optString("subj2", "").ifEmpty { pObj.optString("subj1", "") }
-                    aud = pObj.optString("aud2", "").ifEmpty { pObj.optString("aud1", "") }
-                    teacher = pObj.optString("teacher2", "").ifEmpty { pObj.optString("teacher1", "") }
-                    pType = pObj.optString("type2", "").ifEmpty { pObj.optString("type1", "") }
-                } else {
-                    subj = pObj.optString("subj1", "")
-                    aud = pObj.optString("aud1", "")
-                    teacher = pObj.optString("teacher1", "")
-                    pType = pObj.optString("type1", "")
-                }
+                val slot = if (subgroup == 2) "2" else "1"
+                subj = pObj.optString("subj$slot", "")
+                aud = pObj.optString("aud$slot", "")
+                teacher = pObj.optString("teacher$slot", "")
+                pType = pObj.optString("type$slot", "")
             }
 
             if (subj.isNotEmpty()) {
@@ -247,9 +241,10 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val groupId = getIntOrLong(prefs, "flutter.group_id", 0)
 
             // Пытаемся взять JSON расписания
-            var scheduleJsonStr = prefs.getString("flutter.widget_schedule_json", null)
-            if (scheduleJsonStr.isNullOrEmpty() && groupId > 0) {
-                scheduleJsonStr = prefs.getString("flutter.schedule_cache_" + groupId, null)
+            val scheduleJsonStr = prefs.getString("flutter.widget_schedule_json", null)?.takeIf {
+                val snapshot = runCatching { JSONObject(it) }.getOrNull()
+                snapshot != null && snapshot.optBoolean("_compact") &&
+                    snapshot.optInt("_groupId", -1) == groupId && snapshot.optInt("_subgroup", -1) == subgroup
             }
 
             views.setTextViewText(R.id.widget_group_name, groupName)
@@ -291,7 +286,9 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             }
 
             val json = JSONObject(scheduleJsonStr)
-            val weekNumber = json.optInt("weekNumber", 1)
+            val currentWeek = (cal.timeInMillis + 7L * 3600000 + 3L * 86400000) / 604800000L
+            val savedWeek = json.optInt("weekNumber", 1)
+            val weekNumber = if ((currentWeek - json.optLong("_weekIndex", currentWeek)) % 2L == 0L) savedWeek else 3 - savedWeek
             val scheduleData = json.optJSONObject("scheduleData")
 
             // 1. Обработка воскресенья (rDay == 7)
@@ -361,7 +358,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             var nextPara: ParaParsed? = null
 
             for (p in dayParas) {
-                if (curMins in p.startMin..p.endMin) {
+                if (curMins in p.startMin until p.endMin) {
                     ongoing = p
                 } else if (curMins < p.startMin && nextPara == null) {
                     nextPara = p

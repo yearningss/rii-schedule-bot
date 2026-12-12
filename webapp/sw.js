@@ -1,11 +1,11 @@
 // Service Worker для поддержки PWA и офлайн-режима мобильного приложения
-const CACHE_NAME = 'rii-schedule-pwa-v19';
+const CACHE_NAME = 'rii-schedule-pwa-v20';
 const STATIC_ASSETS = [
   '/',
   '/push.js?v=4',
   '/index.html',
   '/style.css?v=13',
-  '/app.js?v=16',
+  '/app.js?v=17',
   '/sliding-selector.js?v=13',
   '/material.css?v=17',
   '/fonts/RobotoFlex.ttf',
@@ -79,6 +79,15 @@ self.addEventListener('fetch', event => {
         })
         .catch(async () => {
           const cached = await caches.match(event.request);
+          if (cached && url.pathname === '/api/schedule') {
+            const saved = Date.parse(cached.headers.get('Date'));
+            if (!Number.isFinite(saved)) return Response.error();
+            const data = await cached.json();
+            const week = ms => Math.floor((ms + 284400000) / 604800000);
+            if ((week(Date.now()) - week(saved)) % 2 !== 0) data.weekNumber = 3 - Number(data.weekNumber);
+            data.offlineAt = saved;
+            return Response.json(data);
+          }
           if (cached) return cached;
           return new Response(JSON.stringify({ error: 'offline', message: 'Нет подключения к сети' }), {
             status: 503,

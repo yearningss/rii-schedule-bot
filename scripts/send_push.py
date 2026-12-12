@@ -36,7 +36,7 @@ async def main():
     column, value = target
     db = await connect()
     try:
-        query = """SELECT s.token FROM subscriptions s
+        query = """SELECT s.token, s.platform FROM subscriptions s
             LEFT JOIN subscription_audience a USING (installation) WHERE s.token IS NOT NULL"""
         if value is not None:
             query += f" AND {column}=?"
@@ -59,13 +59,19 @@ async def main():
         from firebase_admin import messaging
         firebase_admin.initialize_app()
         counts = {"accepted": 0, "failed": 0, "expired": 0}
-        for start in range(0, len(rows), 500):
+        # Старые клиенты принимают только обычные уведомления.
+        batches = {}
+        for row in rows:
+            checked = row[1] == "android_checked" and (args.user is not None or args.group is not None)
+            batches.setdefault(checked, []).append(row)
+        for checked, batch in ((mode, recipients[i:i+500]) for mode, recipients in batches.items()
+                               for i in range(0, len(recipients), 500)):
             tokens = []
-            for row in rows[start:start+500]:
+            for row in batch:
                 current = await (await db.execute(
                     query + " AND s.token=?", (row[0],) if value is None else (value, row[0]),
                 )).fetchone()
-                if current is None:
+                if current is None or current[1] != row[1]:
                     continue
                 token_hash = hashlib.sha256(row[0].encode()).hexdigest()
                 claimed = await db.execute("INSERT OR IGNORE INTO deliveries VALUES (?,?,?)",
@@ -78,7 +84,10 @@ async def main():
                 continue
             result = await asyncio.to_thread(messaging.send_each_for_multicast,
                 messaging.MulticastMessage(tokens=tokens,
-                    notification=messaging.Notification(title=args.title, body=args.text),
+                    notification=None if checked else messaging.Notification(title=args.title, body=args.text),
+                    data={"rii_target": "user" if args.user is not None else "group",
+                          "rii_id": str(value), "rii_title": args.title, "rii_text": args.text,
+                          "rii_campaign": args.campaign} if checked else None,
                     webpush=messaging.WebpushConfig(fcm_options=messaging.WebpushFCMOptions(link="https://myrii.ru/")),
                     android=messaging.AndroidConfig(priority="high")))
             for token, response in zip(tokens, result.responses):

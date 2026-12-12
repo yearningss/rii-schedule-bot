@@ -23,7 +23,7 @@ class BellsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Расписание звонков',
-            style: const TextStyle(fontWeight: FontWeight.bold)),
+            style: TextStyle(fontWeight: FontWeight.bold)),
         elevation: 0,
       ),
       body: ListView.builder(

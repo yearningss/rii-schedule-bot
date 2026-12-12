@@ -1,5 +1,7 @@
 // Главный экран расписания занятий
 import 'dart:async';
+import '../services/push_service.dart';
+import '../services/schedule_data.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
@@ -15,7 +17,6 @@ import 'group_picker_screen.dart';
 import 'settings_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/notification_service.dart';
-import '../services/live_schedule_service.dart';
 
 class ScheduleScreen extends StatefulWidget {
   final StorageService storage;
@@ -69,8 +70,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
     // Обновляем статус времени и проверяем расписание каждую минуту
     _statusTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) {
-        setState(() {});
-        _checkScheduleNotifications();
+        _tick();
       }
     });
 
@@ -91,7 +91,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkScheduleNotifications();
+      _tick(resumed: true);
       _syncDeviceProfile();
       final lastCheck =
           widget.storage.prefs.getInt('last_bg_update_check_time') ?? 0;
@@ -155,248 +155,22 @@ class _ScheduleScreenState extends State<ScheduleScreen>
   }
 
   // Проверка расписания на сегодня и отправка системных уведомлений о парах и переменах
-  Future<void> _checkScheduleNotifications() async {
-    if (_scheduleJson == null) return;
-    final notifSettings = widget.storage.getNotificationSettings();
-    if (!notifSettings.enabled) return;
+  Future<void> _checkScheduleNotifications() =>
+      NotificationService.refresh(widget.storage);
 
-    final rTime = _getRubtsovskTime();
-    final realWeekday = rTime.weekday;
-    if (realWeekday > 6) return; // Воскресенье: занятий нет
-
-    final siteWeek =
-        int.tryParse(_scheduleJson!['weekNumber']?.toString() ?? '1') ?? 1;
-    final scheduleData = _scheduleJson!['scheduleData'];
-    if (scheduleData is! Map) return;
-
-    final weekData = scheduleData[siteWeek.toString()];
-    if (weekData is! Map) return;
-
-    final dayData = weekData[realWeekday.toString()];
-    if (dayData is! Map || dayData.isEmpty) return;
-
-    final paraTimes = _scheduleJson!['paraTimes'];
-    final paraTimesMap = paraTimes is Map ? paraTimes : {};
-
-    // Синхронизация Live Activity (iOS) и закрепленного Live-уведомления (Android)
-    LiveScheduleService.syncSchedule(
-      storage: widget.storage,
-      dayData: Map<String, dynamic>.from(dayData),
-      paraTimesMap: Map<String, dynamic>.from(paraTimesMap),
-      userSubgroup: _profile.subgroup,
-      groupName: _profile.groupName ?? 'РИИ',
-    );
-
-    final curMins = rTime.hour * 60 + rTime.minute;
-    final todayStr = '${rTime.year}_${rTime.month}_${rTime.day}';
-
-    final sortedParaNums = dayData.keys
-        .map((k) => int.tryParse(k.toString()))
-        .where((k) => k != null)
-        .cast<int>()
-        .toList()
-      ..sort();
-
-    final userSubgroup = _profile.subgroup;
-
-    for (int i = 0; i < sortedParaNums.length; i++) {
-      final pNum = sortedParaNums[i];
-      final pData = dayData[pNum.toString()];
-      if (pData is! Map) continue;
-
-      final timeStr = paraTimesMap[pNum.toString()]?.toString();
-      final pTime = ParaTime.parse(timeStr, pNum);
-
-      String subjText = '';
-      String audText = '';
-      if (pData['isDouble'] == true) {
-        if (userSubgroup == 2 && pData['subj2'] != null) {
-          subjText = pData['subj2'].toString();
-          audText = pData['aud2'] != null ? ' (ауд. ${pData['aud2']})' : '';
-        } else {
-          subjText = pData['subj1']?.toString() ??
-              pData['subj2']?.toString() ??
-              'Пара';
-          final a = userSubgroup == 2 ? pData['aud2'] : pData['aud1'];
-          audText = a != null ? ' (ауд. $a)' : '';
-        }
-      } else {
-        subjText = pData['subj1']?.toString() ?? 'Пара';
-        if (pData['aud1'] != null && pData['aud1'].toString().isNotEmpty) {
-          audText = ' (ауд. ${pData['aud1']})';
-        }
-      }
-
-      // 1. Точное системное планирование напоминаний на текущий день
-      try {
-        final startMinUtc = DateTime.utc(
-          rTime.year,
-          rTime.month,
-          rTime.day,
-          pTime.startMinutes ~/ 60,
-          pTime.startMinutes % 60,
-        ).subtract(const Duration(hours: 7));
-
-        final endMinUtc = DateTime.utc(
-          rTime.year,
-          rTime.month,
-          rTime.day,
-          pTime.endMinutes ~/ 60,
-          pTime.endMinutes % 60,
-        ).subtract(const Duration(hours: 7));
-
-        final nowUtc = DateTime.now().toUtc();
-
-        // А. Системное напоминание до начала пары
-        if (notifSettings.beforeMins > 0) {
-          final targetBeforeUtc =
-              startMinUtc.subtract(Duration(minutes: notifSettings.beforeMins));
-          if (targetBeforeUtc.isAfter(nowUtc)) {
-            final schedKey =
-                'sched_${todayStr}_p${pNum}_before_${notifSettings.beforeMins}';
-            if (widget.storage.prefs.getBool(schedKey) != true) {
-              await widget.storage.prefs.setBool(schedKey, true);
-              await NotificationService.scheduleNotification(
-                id: pNum * 10 + 1,
-                title: 'Скоро пара: $subjText',
-                message:
-                    'Через ${notifSettings.beforeMins} мин (${pTime.startStr}) начнется $pNum пара$audText.',
-                scheduledDate: targetBeforeUtc.toLocal(),
-              );
-            }
-          }
-        }
-
-        // Б. Системный звонок на пару
-        if (notifSettings.lessonStart && startMinUtc.isAfter(nowUtc)) {
-          final schedKey = 'sched_${todayStr}_p${pNum}_start';
-          if (widget.storage.prefs.getBool(schedKey) != true) {
-            await widget.storage.prefs.setBool(schedKey, true);
-            await NotificationService.scheduleNotification(
-              id: pNum * 10 + 2,
-              title: 'Началась $pNum пара',
-              message:
-                  '$subjText$audText (${pTime.startStr} - ${pTime.endStr}).',
-              scheduledDate: startMinUtc.toLocal(),
-            );
-          }
-        }
-
-        // В. Системное оповещение о перемене / окончании занятий
-        if (notifSettings.breaks && endMinUtc.isAfter(nowUtc)) {
-          final schedKey = 'sched_${todayStr}_p${pNum}_break';
-          if (widget.storage.prefs.getBool(schedKey) != true) {
-            await widget.storage.prefs.setBool(schedKey, true);
-            String breakTitle = 'Занятия завершены';
-            String breakMsg =
-                'Закончилась $pNum пара. На сегодня занятий больше нет.';
-
-            if (i + 1 < sortedParaNums.length) {
-              final nextPNum = sortedParaNums[i + 1];
-              final nextPData = dayData[nextPNum.toString()];
-              final nextTimeStr = paraTimesMap[nextPNum.toString()]?.toString();
-              final nextPTime = ParaTime.parse(nextTimeStr, nextPNum);
-              final breakLen =
-                  (nextPTime.startMinutes - pTime.endMinutes).clamp(0, 180);
-
-              String nextSubj = 'следующая пара';
-              if (nextPData is Map) {
-                if (nextPData['isDouble'] == true &&
-                    userSubgroup == 2 &&
-                    nextPData['subj2'] != null) {
-                  nextSubj = nextPData['subj2'].toString();
-                } else if (nextPData['subj1'] != null) {
-                  nextSubj = nextPData['subj1'].toString();
-                }
-              }
-              breakTitle = 'Перемена $breakLen мин';
-              breakMsg =
-                  'Закончилась $pNum пара. Следующая: $nextPNum пара в ${nextPTime.startStr} ($nextSubj).';
-            }
-
-            await NotificationService.scheduleNotification(
-              id: pNum * 10 + 3,
-              title: breakTitle,
-              message: breakMsg,
-              scheduledDate: endMinUtc.toLocal(),
-            );
-          }
-        }
-      } catch (_) {}
-
-      // 2. Оперативное уведомление прямо сейчас (динамический расчет точных минут без задержки)
-      if (notifSettings.beforeMins > 0) {
-        final minsLeft = pTime.startMinutes - curMins;
-        if (minsLeft > 0 && minsLeft <= notifSettings.beforeMins) {
-          final sentKey = 'notif_sent_${todayStr}_p${pNum}_before';
-          if (widget.storage.prefs.getBool(sentKey) != true) {
-            await widget.storage.prefs.setBool(sentKey, true);
-            await NotificationService.showNotification(
-              title: 'Скоро пара: $subjText',
-              message:
-                  'Через $minsLeft мин (${pTime.startStr}) начнется $pNum пара$audText.',
-            );
-          }
-        }
-      }
-
-      // 3. Оперативное оповещение о начале пары
-      if (notifSettings.lessonStart) {
-        if (curMins >= pTime.startMinutes &&
-            curMins < (pTime.startMinutes + 5)) {
-          final sentKey = 'notif_sent_${todayStr}_p${pNum}_start';
-          if (widget.storage.prefs.getBool(sentKey) != true) {
-            await widget.storage.prefs.setBool(sentKey, true);
-            await NotificationService.showNotification(
-              title: 'Началась $pNum пара',
-              message:
-                  '$subjText$audText (${pTime.startStr} - ${pTime.endStr}).',
-            );
-          }
-        }
-      }
-
-      // 4. Оперативное оповещение об окончании пары и начале перемены
-      if (notifSettings.breaks) {
-        if (curMins >= pTime.endMinutes && curMins < (pTime.endMinutes + 5)) {
-          final sentKey = 'notif_sent_${todayStr}_p${pNum}_break';
-          if (widget.storage.prefs.getBool(sentKey) != true) {
-            await widget.storage.prefs.setBool(sentKey, true);
-
-            if (i + 1 < sortedParaNums.length) {
-              final nextPNum = sortedParaNums[i + 1];
-              final nextPData = dayData[nextPNum.toString()];
-              final nextTimeStr = paraTimesMap[nextPNum.toString()]?.toString();
-              final nextPTime = ParaTime.parse(nextTimeStr, nextPNum);
-              final breakLen =
-                  (nextPTime.startMinutes - pTime.endMinutes).clamp(0, 180);
-
-              String nextSubj = 'следующая пара';
-              if (nextPData is Map) {
-                if (nextPData['isDouble'] == true &&
-                    userSubgroup == 2 &&
-                    nextPData['subj2'] != null) {
-                  nextSubj = nextPData['subj2'].toString();
-                } else if (nextPData['subj1'] != null) {
-                  nextSubj = nextPData['subj1'].toString();
-                }
-              }
-
-              await NotificationService.showNotification(
-                title: 'Перемена $breakLen мин',
-                message:
-                    'Закончилась $pNum пара. Следующая: $nextPNum пара в ${nextPTime.startStr} ($nextSubj).',
-              );
-            } else {
-              await NotificationService.showNotification(
-                title: 'Занятия завершены',
-                message:
-                    'Закончилась $pNum пара. На сегодня занятий больше нет.',
-              );
-            }
-          }
-        }
-      }
+  int _request = 0;
+  DateTime _lastDate = instituteNow();
+  bool _pending = false;
+  void _tick({bool resumed = false}) {
+    final now = instituteNow();
+    if (!DateUtils.isSameDay(now, _lastDate)) {
+      _lastDate = now;
+      _userSelectedManually = false;
+      _initSchedule();
+    } else {
+      setState(() {});
+      if (!_pending && (resumed || _isOffline)) _fetchFreshSchedule();
+      _checkScheduleNotifications();
     }
   }
 
@@ -457,58 +231,58 @@ class _ScheduleScreenState extends State<ScheduleScreen>
   }
 
   Future<void> _initSchedule() async {
-    if (_profile.groupId == null) return;
-
-    // Сначала читаем кэш для мгновенной отрисовки без задержки
-    final cached = widget.storage.getScheduleCache(_profile.groupId!);
+    final id = _profile.groupId;
+    if (id == null) return;
+    final cached = widget.storage.getScheduleCache(id);
+    setState(() {
+      _scheduleJson = null;
+      _isLoading = cached == null;
+      _isOffline = false;
+    });
     if (cached != null) {
-      _applyScheduleData(cached, isFromCache: true);
+      _applyScheduleData(cached);
+    } else {
+      WidgetService.updateWidgetData(profile: _profile);
+      _checkScheduleNotifications();
     }
-
     await _fetchFreshSchedule();
   }
 
-  Future<void> _fetchFreshSchedule({bool isInit = false}) async {
-    if (_profile.groupId == null) return;
-
+  Future<void> _fetchFreshSchedule() async {
+    final id = _profile.groupId;
+    if (id == null) return;
+    final request = ++_request;
+    bool current() =>
+        mounted &&
+        request == _request &&
+        id == _profile.groupId &&
+        widget.storage.getUserProfile().groupId == id;
+    _pending = true;
     try {
-      final fresh = await widget.api.getSchedule(_profile.groupId!);
-      await widget.storage.saveScheduleCache(_profile.groupId!, fresh);
-      if (mounted) {
-        setState(() {
-          _isOffline = false;
-        });
-        _applyScheduleData(fresh, isFromCache: false);
+      final fresh = await widget.api.getSchedule(id);
+      if (!current()) return;
+      if (fresh['scheduleData'] is! Map) {
+        throw const FormatException('Нет расписания');
       }
+      await widget.storage.saveScheduleCache(id, fresh);
+      if (!current()) return;
+      _isOffline = false;
+      _applyScheduleData(widget.storage.getScheduleCache(id) ?? fresh);
+      PushService.retryAudience(widget.storage);
       _syncDeviceProfile();
     } catch (_) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _isOffline = true;
-          if (_scheduleJson == null) {
-            _isLoading = false;
-          }
+          _isLoading = false;
         });
-
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Офлайн-режим: отображается сохраненное расписание. Для получения актуальных данных подключитесь к интернету.',
-            ),
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'Повторить',
-              onPressed: () => _fetchFreshSchedule(),
-            ),
-          ),
-        );
       }
+    } finally {
+      if (request == _request) _pending = false;
     }
   }
 
-  void _applyScheduleData(Map<String, dynamic> data,
-      {required bool isFromCache}) {
+  void _applyScheduleData(Map<String, dynamic> data) {
     final siteWeek = int.tryParse(data['weekNumber']?.toString() ?? '1') ?? 1;
     final rTime = _getRubtsovskTime();
     final realWeekday = rTime.weekday; // 1 = Monday .. 6 = Saturday, 7 = Sunday
@@ -546,8 +320,12 @@ class _ScheduleScreenState extends State<ScheduleScreen>
         _profile =
             _profile.copyWith(groupId: selected.id, groupName: selected.name);
         _isLoading = true;
+        _scheduleJson = null;
+        _isOffline = false;
+        _request++;
       });
       await widget.storage.saveUserProfile(_profile);
+      if (!mounted || selected.id != _profile.groupId) return;
 
       // Фоновая синхронизация с ботом при наличии авторизации
       if (_profile.authToken != null) {
@@ -559,8 +337,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
       }
       _syncDeviceProfile();
 
-      WidgetService.updateWidgetData(profile: _profile);
-      await _fetchFreshSchedule();
+      await _initSchedule();
     }
   }
 
@@ -568,7 +345,9 @@ class _ScheduleScreenState extends State<ScheduleScreen>
     setState(() {
       _profile = _profile.copyWith(subgroup: sg);
     });
-    widget.storage.saveSubgroup(sg);
+    widget.storage
+        .saveSubgroup(sg)
+        .then((_) => NotificationService.refresh(widget.storage));
 
     if (_profile.authToken != null) {
       widget.api.syncProfile(
@@ -601,7 +380,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
 
     for (var pNum in sortedKeys) {
       final t = ParaTime.parse(paraTimes[pNum.toString()], pNum);
-      if (t.startMinutes <= curMins && curMins <= t.endMinutes) {
+      if (t.startMinutes <= curMins && curMins < t.endMinutes) {
         ongoing = t;
         ongoingNum = pNum;
         break;
@@ -636,12 +415,13 @@ class _ScheduleScreenState extends State<ScheduleScreen>
     final isDark = theme.brightness == Brightness.dark;
 
     final exams = (_scheduleJson?['exams'] as List? ?? [])
-        .whereType<Map<String, dynamic>>().toList();
+        .whereType<Map<String, dynamic>>()
+        .toList();
     final scheduleMap = _scheduleJson?['scheduleData'] as Map<String, dynamic>?;
     final weekMap =
         scheduleMap?[_selectedWeek.toString()] as Map<String, dynamic>?;
     final dayMap =
-        weekMap?[_selectedDay.toString()] as Map<String, dynamic>? ?? {};
+        lessonsFor(weekMap?[_selectedDay.toString()], _profile.subgroup);
     final paraTimes =
         _scheduleJson?['paraTimes'] as Map<String, dynamic>? ?? {};
 
@@ -717,7 +497,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
             tooltip: 'Звонки',
             onPressed: () {
               Navigator.push(
-                  context, MaterialPageRoute(builder: (_) => BellsScreen()));
+                  context, MaterialPageRoute(builder: (_) => const BellsScreen()));
             },
           ),
           IconButton(
@@ -793,10 +573,12 @@ class _ScheduleScreenState extends State<ScheduleScreen>
                             _selectedDay = dayNum;
                             _userSelectedManually = true;
                           }),
-                          borderRadius: BorderRadius.circular(isSelected ? 12 : 24),
+                          borderRadius:
+                              BorderRadius.circular(isSelected ? 12 : 24),
                           child: AnimatedContainer(
                             duration: MediaQuery.disableAnimationsOf(context)
-                                ? Duration.zero : const Duration(milliseconds: 300),
+                                ? Duration.zero
+                                : const Duration(milliseconds: 300),
                             curve: Curves.easeOutCubic,
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             decoration: BoxDecoration(
@@ -805,7 +587,8 @@ class _ScheduleScreenState extends State<ScheduleScreen>
                                   : (Theme.of(context)
                                       .colorScheme
                                       .surfaceContainerLow),
-                              borderRadius: BorderRadius.circular(isSelected ? 12 : 24),
+                              borderRadius:
+                                  BorderRadius.circular(isSelected ? 12 : 24),
                               border: Border.all(
                                 color: isSelected
                                     ? Theme.of(context).colorScheme.primary
@@ -858,7 +641,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
               ),
 
               // Предупреждение об офлайн-режиме работы
-              if (_isOffline)
+              if (_isOffline && _scheduleJson != null)
                 Container(
                   margin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -884,7 +667,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Офлайн-режим: отображается сохраненное расписание. Для обновления подключитесь к сети.',
+                          "Офлайн · сохранено ${_scheduleJson?['_savedAt']?.toString().substring(0, 16).replaceFirst('T', ' ') ?? ''}",
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -901,14 +684,14 @@ class _ScheduleScreenState extends State<ScheduleScreen>
                         ),
                         child: const Text('Повторить',
                             style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
+                                TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ),
                 ),
 
               // Плашка статуса для сегодняшнего дня или выходных
-              if (isToday)
+              if (isToday && _scheduleJson != null)
                 Container(
                   margin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -943,7 +726,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
                     ],
                   ),
                 )
-              else if (isSunday && _selectedDay == 1)
+              else if (_scheduleJson != null && isSunday && _selectedDay == 1)
                 Container(
                   margin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -975,7 +758,7 @@ class _ScheduleScreenState extends State<ScheduleScreen>
                     ],
                   ),
                 )
-              else if (isSaturday && _selectedDay == 6 && sortedKeys.isEmpty)
+              else if (_scheduleJson != null && isSaturday && _selectedDay == 6 && sortedKeys.isEmpty)
                 Container(
                   margin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1011,110 +794,134 @@ class _ScheduleScreenState extends State<ScheduleScreen>
               // Список пар на выбранный день
               Expanded(
                 child: _isLoading
-                    ? const Center(child: const CircularProgressIndicator())
-                    : sortedKeys.isEmpty
-                        ? RefreshIndicator(
-                            onRefresh: _fetchFreshSchedule,
-                            child: LayoutBuilder(
-                              builder: (context, constraints) =>
-                                  SingleChildScrollView(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                      minHeight: constraints.maxHeight),
-                                  child: Center(
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.event_busy_rounded,
-                                            size: 54, color: Colors.grey[400]),
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          _selectedDay == 6
-                                              ? 'В субботу занятий нет (выходной)'
-                                              : 'В этот день занятий нет',
-                                          style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.bold),
+                    ? const Center(child: CircularProgressIndicator())
+                    : _scheduleJson == null
+                        ? Center(
+                            child: SingleChildScrollView(
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                const Text('Не удалось загрузить расписание',
+                                    textAlign: TextAlign.center),
+                                FilledButton.icon(
+                                    onPressed: () {
+                                      setState(() => _isLoading = true);
+                                      _fetchFreshSchedule();
+                                    },
+                                    icon: const Icon(Icons.refresh),
+                                    label: const Text('Повторить'))
+                              ])))
+                        : sortedKeys.isEmpty
+                            ? RefreshIndicator(
+                                onRefresh: _fetchFreshSchedule,
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) =>
+                                      SingleChildScrollView(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                          minHeight: constraints.maxHeight),
+                                      child: Center(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(Icons.event_busy_rounded,
+                                                size: 54,
+                                                color: Colors.grey[400]),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              _selectedDay == 6
+                                                  ? 'В субботу занятий нет (выходной)'
+                                                  : 'В этот день занятий нет',
+                                              style: const TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold),
+                                            ),
+                                            if (_selectedDay == 6) ...[
+                                              const SizedBox(height: 12),
+                                              OutlinedButton.icon(
+                                                onPressed: () {
+                                                  setState(() {
+                                                    _selectedDay = 1;
+                                                    _selectedWeek =
+                                                        (_selectedWeek == 1)
+                                                            ? 2
+                                                            : 1;
+                                                    _userSelectedManually =
+                                                        true;
+                                                  });
+                                                },
+                                                icon: const Icon(
+                                                    Icons
+                                                        .calendar_today_rounded,
+                                                    size: 16),
+                                                label: const Text(
+                                                    'Открыть понедельник'),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                        if (_selectedDay == 6) ...[
-                                          const SizedBox(height: 12),
-                                          OutlinedButton.icon(
-                                            onPressed: () {
-                                              setState(() {
-                                                _selectedDay = 1;
-                                                _selectedWeek =
-                                                    (_selectedWeek == 1)
-                                                        ? 2
-                                                        : 1;
-                                                _userSelectedManually = true;
-                                              });
-                                            },
-                                            icon: const Icon(
-                                                Icons.calendar_today_rounded,
-                                                size: 16),
-                                            label: const Text(
-                                                'Открыть понедельник'),
-                                          ),
-                                        ],
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          )
-                        : RefreshIndicator(
-                            onRefresh: _fetchFreshSchedule,
-                            child: ListView.builder(
-                              padding:
-                                  const EdgeInsets.only(top: 6, bottom: 16),
-                              itemCount: sortedKeys.length,
-                              itemBuilder: (context, idx) {
-                                final pNum = sortedKeys[idx];
-                                final itemJson = dayMap[pNum.toString()]
-                                    as Map<String, dynamic>;
-                                final item = ParaItem.fromJson(pNum, itemJson);
-                                final timeInfo = ParaTime.parse(
-                                    paraTimes[pNum.toString()], pNum);
+                              )
+                            : RefreshIndicator(
+                                onRefresh: _fetchFreshSchedule,
+                                child: ListView.builder(
+                                  padding:
+                                      const EdgeInsets.only(top: 6, bottom: 16),
+                                  itemCount: sortedKeys.length,
+                                  itemBuilder: (context, idx) {
+                                    final pNum = sortedKeys[idx];
+                                    final itemJson = dayMap[pNum.toString()]
+                                        as Map<String, dynamic>;
+                                    final item =
+                                        ParaItem.fromJson(pNum, itemJson);
+                                    final timeInfo = ParaTime.parse(
+                                        paraTimes[pNum.toString()], pNum);
 
-                                bool isOngoing = false;
-                                bool isNext = false;
-                                bool isCompleted = false;
+                                    bool isOngoing = false;
+                                    bool isNext = false;
+                                    bool isCompleted = false;
 
-                                if (isToday) {
-                                  if (curMins > timeInfo.endMinutes) {
-                                    isCompleted = true;
-                                  } else if (timeInfo.startMinutes <= curMins &&
-                                      curMins <= timeInfo.endMinutes) {
-                                    isOngoing = true;
-                                  } else if (curMins < timeInfo.startMinutes &&
-                                      (idx == 0 ||
-                                          curMins >
-                                              ParaTime.parse(
-                                                      paraTimes[
-                                                          sortedKeys[idx - 1]
+                                    if (isToday) {
+                                      if (curMins >= timeInfo.endMinutes) {
+                                        isCompleted = true;
+                                      } else if (timeInfo.startMinutes <=
+                                              curMins &&
+                                          curMins < timeInfo.endMinutes) {
+                                        isOngoing = true;
+                                      } else if (curMins <
+                                              timeInfo.startMinutes &&
+                                          (idx == 0 ||
+                                              curMins >=
+                                                  ParaTime.parse(
+                                                          paraTimes[sortedKeys[
+                                                                  idx - 1]
                                                               .toString()],
-                                                      sortedKeys[idx - 1])
-                                                  .endMinutes)) {
-                                    isNext = true;
-                                  }
-                                }
+                                                          sortedKeys[idx - 1])
+                                                      .endMinutes)) {
+                                        isNext = true;
+                                      }
+                                    }
 
-                                return ParaCard(
-                                  item: item,
-                                  timeInfo: timeInfo,
-                                  isOngoing: isOngoing,
-                                  isNext: isNext,
-                                  isCompleted: isCompleted,
-                                  activeSubgroup: _profile.subgroup,
-                                  onTeacherTap: (teacher, post) =>
-                                      _showTeacherModal(context, teacher, post),
-                                );
-                              },
-                            ),
-                          ),
+                                    return ParaCard(
+                                      item: item,
+                                      timeInfo: timeInfo,
+                                      isOngoing: isOngoing,
+                                      isNext: isNext,
+                                      isCompleted: isCompleted,
+                                      activeSubgroup: _profile.subgroup,
+                                      onTeacherTap: (teacher, post) =>
+                                          _showTeacherModal(
+                                              context, teacher, post),
+                                    );
+                                  },
+                                ),
+                              ),
               ),
 
               // Переключатель подгруппы внизу с учетом безопасного отступа iOS и Android
