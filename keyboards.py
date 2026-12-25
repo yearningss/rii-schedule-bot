@@ -196,7 +196,8 @@ def get_settings_keyboard(user: Dict[str, Any]) -> InlineKeyboardMarkup:
     buttons = [
         [
             InlineKeyboardButton(text=vm_std, callback_data="set_vmode:standard"),
-            InlineKeyboardButton(text=vm_wqt, callback_data="set_vmode:whatqt")
+            InlineKeyboardButton(text=vm_wqt, callback_data="set_vmode:whatqt"),
+            InlineKeyboardButton(text="✓ Rich" if view_mode == "rich" else "Rich", callback_data="set_vmode:rich")
         ],
         [InlineKeyboardButton(text=notif_text, callback_data="toggle_notif")],
         [
@@ -239,9 +240,9 @@ def get_group_settings_keyboard(chat_user: Dict[str, Any]) -> InlineKeyboardMark
 
     buttons = [
         [
-            InlineKeyboardButton(text="Вид:", callback_data="grp_vm_noop"),
             InlineKeyboardButton(text=vm_std, callback_data="grp_vmode:standard"),
-            InlineKeyboardButton(text=vm_wqt, callback_data="grp_vmode:whatqt")
+            InlineKeyboardButton(text=vm_wqt, callback_data="grp_vmode:whatqt"),
+            InlineKeyboardButton(text="✓ Rich" if view_mode == "rich" else "Rich", callback_data="grp_vmode:rich")
         ],
         [
             InlineKeyboardButton(text="Клавиатура:", callback_data="grp_kb_noop"),

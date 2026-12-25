@@ -11,6 +11,7 @@ from services.season_service import resolve_auto_theme, get_theme_by_id, get_ico
 from aiogram.exceptions import TelegramBadRequest
 
 from database import get_user
+from services import rich_schedule
 from services.api import (
     api_client,
     format_day_schedule,
@@ -31,6 +32,38 @@ from config import WEBAPP_URL
 
 logger = logging.getLogger("rii_schedule_bot.schedule")
 router = Router()
+
+async def show_schedule(message, user, sched, week=None, day=None, *, note="", edit=False):
+    mode = user.get("schedule_view_mode", "standard")
+    subgroup = user.get("subgroup", 0)
+    group = user["group_id"]
+    if week is None:
+        kb = get_now_nav_keyboard(group)
+    elif day is None:
+        kb = get_week_nav_keyboard(week, group)
+    else:
+        kb = get_day_nav_keyboard(week, day, group)
+
+    if mode == "rich":
+        current = week is None
+        markup = rich_schedule.timetable(
+            user, sched, int(sched.get("weekNumber", 1)) if current else week,
+            get_rubtsovsk_now().isoweekday() if current else day, note=note, current=current,
+        )
+        if await rich_schedule.deliver(message, markup, kb, edit=edit):
+            return
+        mode = "whatqt"
+
+    if week is None:
+        parts = [format_now_status(user["group_name"], sched, subgroup, view_mode=mode)]
+    elif day is None:
+        parts = format_week_schedule(user["group_name"], sched, week, subgroup, view_mode=mode)
+    else:
+        parts = [note + format_day_schedule(user["group_name"], sched, week, day, subgroup, view_mode=mode)]
+    for index, part in enumerate(parts):
+        send = message.edit_text if edit and index == 0 else message.answer
+        await send(part, reply_markup=kb if index == len(parts) - 1 else None)
+
 
 async def ensure_user_group(message_or_call) -> tuple:
     is_message = isinstance(message_or_call, Message)
@@ -78,7 +111,6 @@ async def show_today(message: Message):
     now = get_rubtsovsk_now()
     real_weekday = now.isoweekday()  # 1=Пн .. 6=Сб, 7=Вс
     site_week = int(sched.get("weekNumber", 1))
-    subgroup = user.get("subgroup", 0)
 
     if real_weekday > 6:
         # Воскресенье: показываем понедельник следующей учебной недели
@@ -90,9 +122,7 @@ async def show_today(message: Message):
         cur_week = site_week
         note = ""
 
-    vmode = user.get("schedule_view_mode", "standard")
-    text = note + format_day_schedule(user["group_name"], sched, cur_week, cur_day, subgroup, view_mode=vmode)
-    await message.answer(text, reply_markup=get_day_nav_keyboard(cur_week, cur_day, group_id))
+    await show_schedule(message, user, sched, cur_week, cur_day, note=note)
 
 @router.message(Command("tomorrow", "завтра", ignore_case=True))
 @router.message(F.text.casefold().in_({"завтра", "пары завтра", "расписание на завтра"}))
@@ -109,7 +139,6 @@ async def show_tomorrow(message: Message):
     now = get_rubtsovsk_now()
     real_weekday = now.isoweekday()
     site_week = int(sched.get("weekNumber", 1))
-    subgroup = user.get("subgroup", 0)
 
     note = ""
     if real_weekday >= 6:
@@ -122,9 +151,7 @@ async def show_tomorrow(message: Message):
         next_day = real_weekday + 1
         next_week = site_week
 
-    vmode = user.get("schedule_view_mode", "standard")
-    text = note + format_day_schedule(user["group_name"], sched, next_week, next_day, subgroup, view_mode=vmode)
-    await message.answer(text, reply_markup=get_day_nav_keyboard(next_week, next_day, group_id))
+    await show_schedule(message, user, sched, next_week, next_day, note=note)
 
 @router.message(Command("now", "сейчас", ignore_case=True))
 @router.message(F.text.casefold().in_({"сейчас", "пара сейчас", "какая пара", "что сейчас"}))
@@ -138,10 +165,7 @@ async def show_now(message: Message):
         await message.answer("Не удалось получить расписание. Попробуй позже.")
         return
 
-    subgroup = user.get("subgroup", 0)
-    vmode = user.get("schedule_view_mode", "standard")
-    text = format_now_status(user["group_name"], sched, subgroup, view_mode=vmode)
-    await message.answer(text, reply_markup=get_now_nav_keyboard(group_id))
+    await show_schedule(message, user, sched)
 
 @router.message(Command("week", "неделя", ignore_case=True))
 @router.message(F.text.casefold().in_({"текущая неделя", "неделя", "расписание на неделю", "эта неделя", "1 неделя", "i неделя"}))
@@ -156,13 +180,7 @@ async def show_current_week(message: Message):
         return
 
     cur_week = int(sched.get("weekNumber", 1))
-    subgroup = user.get("subgroup", 0)
-    vmode = user.get("schedule_view_mode", "standard")
-    parts = format_week_schedule(user["group_name"], sched, cur_week, subgroup, view_mode=vmode)
-    kb = get_week_nav_keyboard(cur_week, group_id)
-    for idx, part in enumerate(parts):
-        reply_kb = kb if idx == len(parts) - 1 else None
-        await message.answer(part, reply_markup=reply_kb)
+    await show_schedule(message, user, sched, cur_week)
 
 @router.message(Command("nextweek", "следнеделя", ignore_case=True))
 @router.message(F.text.casefold().in_({"следующая неделя", "след неделя", "след. неделя", "будущая неделя", "2 неделя", "ii неделя"}))
@@ -178,13 +196,7 @@ async def show_next_week(message: Message):
 
     cur_week = int(sched.get("weekNumber", 1))
     next_week = 2 if cur_week == 1 else 1
-    subgroup = user.get("subgroup", 0)
-    vmode = user.get("schedule_view_mode", "standard")
-    parts = format_week_schedule(user["group_name"], sched, next_week, subgroup, view_mode=vmode)
-    kb = get_week_nav_keyboard(next_week, group_id)
-    for idx, part in enumerate(parts):
-        reply_kb = kb if idx == len(parts) - 1 else None
-        await message.answer(part, reply_markup=reply_kb)
+    await show_schedule(message, user, sched, next_week)
 
 @router.message(Command("bells", "звонки", ignore_case=True))
 @router.message(F.text.casefold().in_({"звонки", "расписание звонков", "время пар", "звонок"}))
@@ -197,6 +209,9 @@ async def show_bells(message: Message):
     sched = {}
     if user and user.get("group_id"):
         sched = await api_client.get_schedule(user["group_id"])
+    if (user or {}).get("schedule_view_mode") == "rich":
+        if await rich_schedule.deliver(message, rich_schedule.bells(sched)):
+            return
     text = format_bells(sched)
     await message.answer(text)
 
@@ -212,6 +227,9 @@ async def show_exams(message: Message):
         await message.answer("Не удалось получить расписание. Попробуй позже.")
         return
 
+    if (user or {}).get("schedule_view_mode") == "rich":
+        if await rich_schedule.deliver(message, rich_schedule.exams(user, sched)):
+            return
     text = format_exams(user["group_name"], sched)
     await message.answer(text)
 
@@ -438,10 +456,7 @@ async def cb_navigate_day(callback: CallbackQuery):
 
     try:
         sched = await api_client.get_schedule(user["group_id"])
-        subgroup = user.get("subgroup", 0)
-        vmode = user.get("schedule_view_mode", "standard")
-        text = format_day_schedule(user["group_name"], sched, week_num, day_num, subgroup, view_mode=vmode)
-        await callback.message.edit_text(text, reply_markup=get_day_nav_keyboard(week_num, day_num, user["group_id"]))
+        await show_schedule(callback.message, user, sched, week_num, day_num, edit=True)
     except TelegramBadRequest as e:
         if "message is not modified" in str(e).lower():
             pass
@@ -465,10 +480,7 @@ async def cb_refresh_day(callback: CallbackQuery):
 
     try:
         sched = await api_client.get_schedule(user["group_id"], force_refresh=True)
-        subgroup = user.get("subgroup", 0)
-        vmode = user.get("schedule_view_mode", "standard")
-        text = format_day_schedule(user["group_name"], sched, week_num, day_num, subgroup, view_mode=vmode)
-        await callback.message.edit_text(text, reply_markup=get_day_nav_keyboard(week_num, day_num, user["group_id"]))
+        await show_schedule(callback.message, user, sched, week_num, day_num, edit=True)
         await callback.answer("Расписание обновлено")
     except TelegramBadRequest as e:
         if "message is not modified" in str(e).lower():
@@ -490,20 +502,7 @@ async def cb_navigate_week(callback: CallbackQuery):
 
     try:
         sched = await api_client.get_schedule(user["group_id"])
-        subgroup = user.get("subgroup", 0)
-        vmode = user.get("schedule_view_mode", "standard")
-        parts = format_week_schedule(user["group_name"], sched, week_num, subgroup, view_mode=vmode)
-        kb = get_week_nav_keyboard(week_num, user["group_id"])
-        if len(parts) == 1:
-            await callback.message.edit_text(parts[0], reply_markup=kb)
-        else:
-            try:
-                await callback.message.delete()
-            except Exception:
-                pass
-            for idx, p in enumerate(parts):
-                reply_kb = kb if idx == len(parts) - 1 else None
-                await callback.message.answer(p, reply_markup=reply_kb)
+        await show_schedule(callback.message, user, sched, week_num, edit=True)
     except TelegramBadRequest as e:
         if "message is not modified" in str(e).lower():
             pass
@@ -524,20 +523,7 @@ async def cb_refresh_week(callback: CallbackQuery):
 
     try:
         sched = await api_client.get_schedule(user["group_id"], force_refresh=True)
-        subgroup = user.get("subgroup", 0)
-        vmode = user.get("schedule_view_mode", "standard")
-        parts = format_week_schedule(user["group_name"], sched, week_num, subgroup, view_mode=vmode)
-        kb = get_week_nav_keyboard(week_num, user["group_id"])
-        if len(parts) == 1:
-            await callback.message.edit_text(parts[0], reply_markup=kb)
-        else:
-            try:
-                await callback.message.delete()
-            except Exception:
-                pass
-            for idx, p in enumerate(parts):
-                reply_kb = kb if idx == len(parts) - 1 else None
-                await callback.message.answer(p, reply_markup=reply_kb)
+        await show_schedule(callback.message, user, sched, week_num, edit=True)
         await callback.answer("Расписание недели обновлено")
     except TelegramBadRequest as e:
         if "message is not modified" in str(e).lower():
@@ -557,10 +543,7 @@ async def cb_refresh_now(callback: CallbackQuery):
 
     try:
         sched = await api_client.get_schedule(user["group_id"], force_refresh=True)
-        subgroup = user.get("subgroup", 0)
-        vmode = user.get("schedule_view_mode", "standard")
-        text = format_now_status(user["group_name"], sched, subgroup, view_mode=vmode)
-        await callback.message.edit_text(text, reply_markup=get_now_nav_keyboard(user["group_id"]))
+        await show_schedule(callback.message, user, sched, edit=True)
         await callback.answer("Статус обновлен")
     except TelegramBadRequest as e:
         if "message is not modified" in str(e).lower():
@@ -580,15 +563,12 @@ async def cb_nav_today(callback: CallbackQuery):
 
     try:
         sched = await api_client.get_schedule(user["group_id"])
-        subgroup = user.get("subgroup", 0)
-        vmode = user.get("schedule_view_mode", "standard")
         now = get_rubtsovsk_now()
         real_weekday = now.isoweekday()
         site_week = int(sched.get("weekNumber", 1))
         cur_day = 1 if real_weekday > 6 else real_weekday
         cur_week = (2 if site_week == 1 else 1) if real_weekday > 6 else site_week
-        text = format_day_schedule(user["group_name"], sched, cur_week, cur_day, subgroup, view_mode=vmode)
-        await callback.message.edit_text(text, reply_markup=get_day_nav_keyboard(cur_week, cur_day, user["group_id"]))
+        await show_schedule(callback.message, user, sched, cur_week, cur_day, edit=True)
     except TelegramBadRequest as e:
         if "message is not modified" in str(e).lower():
             pass

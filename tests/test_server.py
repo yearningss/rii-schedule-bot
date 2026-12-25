@@ -26,6 +26,76 @@ from services.notifier import ScheduleNotifier
 import database
 
 
+class RichScheduleTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.user = {"group_name": "А&Б", "group_id": 42, "subgroup": 2, "schedule_view_mode": "rich"}
+        self.data = {"weekNumber": 1, "scheduleData": {"1": {"1": {
+            "1": {"isDouble": True, "subj1": "Химия", "aud1": "305"},
+            "2": {"isDouble": True, "subj2": "Физика <лаб>", "aud2": "101"},
+        }}}}
+        self.message = SimpleNamespace(bot=AsyncMock(), chat=SimpleNamespace(id=-1),
+                                       is_topic_message=True, message_thread_id=17,
+                                       edit_text=AsyncMock(), answer=AsyncMock())
+
+    async def test_неделя_в_одном_сообщении_и_подгруппы(self):
+        from handlers.schedule import show_schedule
+        await show_schedule(self.message, self.user, self.data, 1)
+        send = self.message.bot.send_rich_message
+        send.assert_awaited_once()
+        args = send.await_args.kwargs
+        self.assertEqual(args["message_thread_id"], 17)
+        self.assertIsNotNone(args["reply_markup"])
+        markup = args["rich_message"].html
+        self.assertEqual(markup.count("<details"), 6)
+        self.assertIn("А&amp;Б", markup)
+        self.assertIn("Физика &lt;лаб&gt;", markup)
+        self.assertNotIn("Химия", markup)
+        self.assertNotIn("305", markup)
+
+    async def test_обновление_на_месте(self):
+        from handlers.schedule import show_schedule
+        await show_schedule(self.message, self.user, self.data, 1, 1, edit=True)
+        args = self.message.edit_text.await_args.kwargs
+        self.assertIn("Понедельник", args["rich_message"].html)
+        self.assertIsNone(args["parse_mode"])
+        self.message.bot.send_rich_message.assert_not_awaited()
+
+    async def test_отказ_телеграм_и_старые_режимы(self):
+        from handlers.schedule import show_schedule
+        from aiogram.exceptions import TelegramBadRequest
+        self.message.bot.send_rich_message.side_effect = TelegramBadRequest(method=None, message="rich unavailable")
+        for mode in ("rich", "standard", "whatqt"):
+            await show_schedule(self.message, dict(self.user, schedule_view_mode=mode), self.data, 1, 1)
+        self.assertEqual(self.message.answer.await_count, 3)
+        self.message.bot.send_rich_message.assert_awaited_once()
+
+    async def test_настройки_и_права_чата(self):
+        from handlers.settings import enable_rich, format_settings_text
+        from keyboards import get_group_settings_keyboard, get_settings_keyboard
+        for keyboard in (get_group_settings_keyboard, get_settings_keyboard):
+            self.assertIn("✓ Rich", [b.text for row in keyboard(self.user).inline_keyboard for b in row])
+        self.assertIn("Rich", format_settings_text(self.user))
+        self.message.chat.type = "supergroup"
+        self.message.from_user = SimpleNamespace(id=12)
+        self.message.bot.get_chat_member.side_effect = RuntimeError()
+        with patch("handlers.settings.set_user_schedule_view_mode", AsyncMock()) as save:
+            await enable_rich(self.message)
+            save.assert_not_awaited()
+            self.message.chat.type = "private"
+            await enable_rich(self.message)
+            save.assert_awaited_once_with(12, "rich")
+
+    async def test_звонки_сессия_и_статус(self):
+        from services import rich_schedule
+        from datetime import datetime
+        self.assertIn("<table", rich_schedule.bells({}))
+        self.assertIn("Экзамены не назначены", rich_schedule.exams(self.user, {}))
+        with patch.object(rich_schedule, "get_rubtsovsk_now", return_value=datetime(2026, 12, 14, 10, 10)):
+            text = rich_schedule.timetable(self.user, self.data, 1, 1, current=True)
+            self.assertIn("Идёт", text)
+            self.assertIn("101", text)
+
+
 class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.calls = []

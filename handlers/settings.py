@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from html import escape
 from typing import Optional, Dict, Any
 
 from aiogram import Router, F
@@ -18,20 +19,21 @@ from services.api import api_client
 
 logger = logging.getLogger("rii_schedule_bot.settings")
 router = Router()
+VIEW_MODES = {"standard": "1. Стандартный", "whatqt": "2. whatqt", "rich": "3. Rich"}
 
 async def is_chat_admin(bot, chat_id: int, user_id: int) -> bool:
     try:
         member = await bot.get_chat_member(chat_id, user_id)
         return member.status in ("creator", "administrator")
     except Exception:
-        return True
+        return False
 
 def format_group_settings_text(chat_user: dict, chat_title: str) -> str:
     subgroup = chat_user.get("subgroup", 0)
     sg_text = "Все подгруппы" if subgroup == 0 else f"{subgroup}-я подгруппа"
     notif = "Включены" if chat_user.get("notifications_enabled", 1) == 1 else "Отключены"
     view_mode = chat_user.get("schedule_view_mode", "standard")
-    vmode_text = "1. Стандартный" if view_mode == "standard" else "2. whatqt"
+    vmode_text = VIEW_MODES.get(view_mode, VIEW_MODES["standard"])
     kb_mode = chat_user.get("group_kb_mode", "selective")
     if kb_mode == "selective":
         kb_text = "Только вызвавшему (selective)"
@@ -41,7 +43,7 @@ def format_group_settings_text(chat_user: dict, chat_title: str) -> str:
         kb_text = "Отключена"
 
     return (
-        f"Настройки группы «{chat_title}»:\n"
+        f"Настройки группы «{escape(chat_title)}»:\n"
         f"Учебная группа: {chat_user.get('group_name', 'Не выбрана')}\n"
         f"Режим расписания: {vmode_text}\n"
         f"Подгруппа по умолчанию: {sg_text}\n"
@@ -55,7 +57,7 @@ def format_settings_text(user: dict) -> str:
     sg_text = "Все подгруппы" if subgroup == 0 else f"{subgroup}-я подгруппа"
     notif = "Включены" if user.get("notifications_enabled", 1) == 1 else "Отключены"
     view_mode = user.get("schedule_view_mode", "standard")
-    vmode_text = "1. Стандартный" if view_mode == "standard" else "2. whatqt"
+    vmode_text = VIEW_MODES.get(view_mode, VIEW_MODES["standard"])
     before = user.get("notify_before_mins", 10)
     before_text = f"За {before} минут" if before > 0 else "Отключено"
     breaks = "Включены" if user.get("notify_breaks", 1) == 1 else "Отключены"
@@ -76,6 +78,20 @@ def format_settings_text(user: dict) -> str:
         f"Оповещение о правках на завтра: {changes}\n\n"
         "Нажимай на кнопки ниже для изменения параметров:"
     )
+
+@router.message(Command("rich", ignore_case=True))
+async def enable_rich(message: Message):
+    group = message.chat.type in ("group", "supergroup")
+    if group and (not message.from_user or not await is_chat_admin(message.bot, message.chat.id, message.from_user.id)):
+        await message.answer("Изменить режим группы может только администратор.")
+        return
+    target = message.chat.id if group else message.from_user.id
+    if group and not (await get_user(target) or {}).get("group_id"):
+        await show_settings(message)
+        return
+    await set_user_schedule_view_mode(target, "rich")
+    await message.answer("Включён режим Rich. Открой /today или /week. Сменить режим можно в /settings.")
+
 
 @router.message(Command("settings", "настройки", ignore_case=True))
 @router.message(F.text.casefold().in_({"настройки", "настройка", "уведомления"}))
@@ -286,7 +302,10 @@ async def cb_grp_toggle_notif(callback: CallbackQuery):
 
 @router.callback_query(F.data.startswith("set_vmode:"))
 async def cb_set_vmode(callback: CallbackQuery):
-    vmode = callback.data.split(":")[1]
+    vmode = callback.data.split(":", 1)[1]
+    if vmode not in VIEW_MODES:
+        await callback.answer("Неизвестный режим")
+        return
     await set_user_schedule_view_mode(callback.from_user.id, vmode)
     updated_user = await get_user(callback.from_user.id)
     text = format_settings_text(updated_user)
@@ -296,8 +315,7 @@ async def cb_set_vmode(callback: CallbackQuery):
         pass
     except Exception as e:
         logger.warning("Ошибка в cb_set_vmode: %s", e)
-    vmode_labels = {"standard": "1. Стандартный", "whatqt": "2. whatqt"}
-    await callback.answer(f"Режим расписания: {vmode_labels.get(vmode, vmode)}")
+    await callback.answer(f"Режим расписания: {VIEW_MODES[vmode]}")
 
 @router.callback_query(F.data == "grp_vm_noop")
 async def cb_grp_vm_noop(callback: CallbackQuery):
@@ -308,7 +326,10 @@ async def cb_grp_vmode(callback: CallbackQuery):
     if not await is_chat_admin(callback.bot, callback.message.chat.id, callback.from_user.id):
         await callback.answer("Только администратор чата может менять этот параметр.", show_alert=True)
         return
-    vmode = callback.data.split(":")[1]
+    vmode = callback.data.split(":", 1)[1]
+    if vmode not in VIEW_MODES:
+        await callback.answer("Неизвестный режим")
+        return
     await set_user_schedule_view_mode(callback.message.chat.id, vmode)
     chat_user = await get_user(callback.message.chat.id)
     chat_title = callback.message.chat.title or "Групповой чат"
@@ -319,8 +340,7 @@ async def cb_grp_vmode(callback: CallbackQuery):
         pass
     except Exception as e:
         logger.warning("Ошибка в cb_grp_vmode: %s", e)
-    vmode_labels = {"standard": "1. Стандартный", "whatqt": "2. whatqt"}
-    await callback.answer(f"Режим расписания: {vmode_labels.get(vmode, vmode)}")
+    await callback.answer(f"Режим расписания: {VIEW_MODES[vmode]}")
 
 
 @router.callback_query(F.data == "cancel_course_select")
